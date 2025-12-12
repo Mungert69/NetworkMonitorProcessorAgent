@@ -1,0 +1,130 @@
+#!/bin/sh
+# portable strict mode: dash-compatible; pipefail only if supported
+set -eu
+( set -o pipefail ) 2>/dev/null && set -o pipefail
+
+# Always show full build logs
+export DOCKER_BUILDKIT=1
+export BUILDKIT_PROGRESS=plain
+
+# Capture logs
+LOG_DIR="../_artifacts/logs"
+mkdir -p "$LOG_DIR"
+
+# --- config ---
+PROJECT="NetworkMonitorProcessor-debian12.csproj"
+DOCKERFILE="Dockerfile.trixie"
+DOCKER_COMPOSE_FILE="$HOME/code/NetworkMonitor/docker-compose-run-processor.yml"
+CONTAINER_NAME="processor"
+
+# --- cleanup BEFORE tests (prevents duplicate types from stale publish) ---
+[ -d "./publish" ] && rm -rf ./publish
+find ./openssl/bin -type f -name '*.cs' -delete 2>/dev/null || true
+
+# optional secrets/appsettings
+SECRET_FILE="../secret"
+[ -f "appsettings-live.json" ] && cp appsettings-live.json appsettings.json || echo "⚠ appsettings-live.json not found (skipping copy)."
+[ -f "$SECRET_FILE" ] || echo "⚠ $SECRET_FILE not found (continuing without REPO_URL)."
+
+# image name/tag from compose
+DOCKER_IMAGE_FULL=$(grep -m1 'image:' "$DOCKER_COMPOSE_FILE" | awk '{ print $2 }')
+DOCKER_IMAGE_NAME=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f1)
+DOCKER_IMAGE_TAG=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f2)
+echo "Docker Image Full is $DOCKER_IMAGE_FULL . Name is $DOCKER_IMAGE_NAME ."
+
+
+# --- tests ---
+dotnet test "$PROJECT"
+
+# --- publish on host (outside project tree) ---
+ARTIFACTS_DIR="../_artifacts/processor"
+PUBLISH_DIR="$ARTIFACTS_DIR/publish"
+rm -rf "$PUBLISH_DIR"
+mkdir -p "$PUBLISH_DIR"
+dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --os linux --arch x64
+
+# --- stage into docker build context (so COPY is allowed) ---
+STAGING_DIR="./docker-context/publish"
+rm -rf "./docker-context"
+mkdir -p "$STAGING_DIR"
+cp -a "$PUBLISH_DIR/." "$STAGING_DIR/"
+
+# --- build docker image (Debian 13 runtime + .NET runtime from Debian 12 repo) ---
+docker build --progress=plain -f "$DOCKERFILE" -t "$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG" . 2>&1 | tee "$LOG_DIR/base.build.log"
+
+
+# --- run via compose ---
+docker compose -f "$DOCKER_COMPOSE_FILE" up -d
+
+# no longer used left in place as might have to use it again; If the source providers object to its use under our licensing
+# Step 6: Build nmap 7.92 . This version is open source
+#docker exec -it "$CONTAINER_NAME" bash -c '
+#set -e
+#
+#apt -y update && apt install -y \
+#  build-essential \
+#  wget curl gnupg \
+#  liblua5.3-dev lua5.3 \
+#  libpcre3-dev \
+#  libssh2-1-dev \
+#  libpcap-dev \
+#  zlib1g-dev \
+#  libssl-dev \
+#  flex bison
+#
+# 📁 Download and extract Nmap source
+#cd /tmp
+#VERSION="nmap-7.92"
+#ARCHIVE="$VERSION.tar.bz2"
+#
+#wget "https://nmap.org/dist/${ARCHIVE}"
+#wget "https://nmap.org/dist/sigs/${ARCHIVE}.asc" || true  # Optional signature check
+#
+#tar -xf "$ARCHIVE"
+#cd "$VERSION"
+#
+# 🔧 Configure with only system libraries
+#./configure \
+#  --without-zenmap \
+#  --with-liblua=/usr/include/lua5.3 \
+#  --with-libpcre=/usr \
+#  --with-libssh2=/usr \
+#  --with-libpcap=/usr \
+#  --with-openssl=/usr
+#
+# 🛠 Build and install
+#make -j$(nproc)
+#make install
+
+# 🧼 Clean up
+#cd /
+#rm -rf "/tmp/$VERSION" "/tmp/$ARCHIVE" "/tmp/${ARCHIVE}.asc" || true
+#
+# 🧪 Verify
+#echo "✅ Build complete. Nmap version:"
+#mkdir -p /app/openssl/bin
+#ln -s /usr/local/bin/nmap /app/openssl/bin/nmap
+# Verify installation
+#nmap --version
+#/app/openssl/bin/nmap --version
+#'
+
+
+# Step 8: Push both the standard bug version tag
+docker push "$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG"  # Push the "tag" tag
+
+
+## start second stage build for metasploit image
+
+
+# Resolve the digest of the base you just pushed
+BASE_REF="$(docker inspect --format='{{index .RepoDigests 0}}' "$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG")"
+
+# Build the Metasploit image from the exact base digest
+docker build --progress=plain \
+  -f Dockerfile.msf \
+  --build-arg BASE_IMAGE="$BASE_REF" \
+  -t "$DOCKER_IMAGE_NAME:latest" . 2>&1 | tee "$LOG_DIR/msf.build.log"
+
+docker push "$DOCKER_IMAGE_NAME:latest"
+
