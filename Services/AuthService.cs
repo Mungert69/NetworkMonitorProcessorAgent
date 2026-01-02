@@ -121,6 +121,10 @@ namespace NetworkMonitor.Processor.Services
             {
                 result.Message += $" Error : Initialize Auth Connection failed.  Error was : {ex.Message}";
                 result.Success = false;
+                _logger.LogError("Auth discovery URL: {Url}", discoveryUrl);
+                _logger.LogError("Auth discovery status: {Status}", discoveryResponse.StatusCode);
+                _logger.LogError("Auth discovery content-type: {Type}", discoveryResponse.Content.Headers.ContentType?.MediaType ?? "unknown");
+                _logger.LogError("Auth discovery body (head): {Body}", SummarizeResponse(discoveryDataString));
                 _logger.LogError(result.Message);
                 return result;
             }
@@ -524,6 +528,14 @@ namespace NetworkMonitor.Processor.Services
                 _logger.LogError($"Error decoding token: {e.Message}");
                 return null;
             }
+        }
+
+        private static string SummarizeResponse(string? content, int maxLen = 512)
+        {
+            if (string.IsNullOrEmpty(content)) return "(empty)";
+            var trimmed = content.Trim();
+            if (trimmed.Length <= maxLen) return trimmed;
+            return trimmed.Substring(0, maxLen) + "...";
         }
     }
 }
