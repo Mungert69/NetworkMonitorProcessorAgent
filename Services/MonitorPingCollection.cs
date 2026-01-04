@@ -397,6 +397,7 @@ namespace NetworkMonitor.Processor.Services
             monitorPingInfo.EndPointType = monIP.EndPointType!;
             monitorPingInfo.Username = monIP.Username;
             monitorPingInfo.Password = monIP.Password;
+            monitorPingInfo.Args = monIP.Args;
             monitorPingInfo.AddUserEmail = monIP.AddUserEmail;
             monitorPingInfo.IsEmailVerified = monIP.IsEmailVerified;
             //monitorPingInfo.MonitorStatus.MonitorPingInfo = null;
