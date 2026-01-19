@@ -13,8 +13,16 @@ checks via `MonitorPingProcessor` while handling ad-hoc commands through
 ## Key flows
 - Loads `NetConnectConfig` and state from `./state/`.
 - Registers command processors (static + dynamic) via `CmdProcessorProvider`.
+- Registers dynamic connect types via `ConnectProvider`.
 - Builds `INetConnect` instances through `ConnectFactory`.
 - Runs continuous monitoring and responds to `processorCommand` messages.
+
+## Dynamic connect management
+The agent exposes connect management exchanges:
+- `addConnect`, `deleteConnect`
+- `getConnectList`, `getConnectSource`
+
+These allow runtime creation and inspection of periodic connect types used by monitored hosts.
 
 ## Run locally
 ```bash
