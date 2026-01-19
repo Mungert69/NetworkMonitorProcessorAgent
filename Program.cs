@@ -21,6 +21,7 @@ namespace NetworkMonitor.Processor
 #pragma warning disable CS8618
         private static ConnectFactory _connectFactory;
         private static ICmdProcessorProvider _cmdProcessorProvider;
+        private static IConnectProvider _connectProvider;
         private static MonitorPingProcessor _monitorPingProcessor;
 #pragma warning restore CS8618
 
@@ -127,12 +128,22 @@ namespace NetworkMonitor.Processor
            );
             var resultCmdProcessorProvider = await _cmdProcessorProvider.Setup();
 
+            _connectProvider = new ConnectProvider(
+                loggerFactory,
+                rabbitRepo,
+                netConfig,
+                browserHost,
+                _cmdProcessorProvider
+            );
+            var resultConnectProvider = await _connectProvider.Setup();
+
             // ConnectFactory (keep as-is unless you updated its ctor to also accept IBrowserHost)
             _connectFactory = new NetworkMonitor.Connection.ConnectFactory(
                 loggerFactory.CreateLogger<ConnectFactory>(),
                 netConfig: netConfig,
                 cmdProcessorProvider: _cmdProcessorProvider,
-                 browserHost: browserHost
+                 browserHost: browserHost,
+                 connectProvider: _connectProvider
             );
 
             _ = _connectFactory.SetupChromium(netConfig);
@@ -152,7 +163,8 @@ namespace NetworkMonitor.Processor
                 loggerFactory.CreateLogger<RabbitListener>(),
                 netConfig,
                 processorStates,
-                _cmdProcessorProvider
+                _cmdProcessorProvider,
+                _connectProvider
             );
 
             var resultListener = await rabbitListener.Setup();

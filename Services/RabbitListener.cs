@@ -32,15 +32,17 @@ namespace NetworkMonitor.Objects.Repository
         //private string _appID;
         private IMonitorPingProcessor _monitorPingProcessor;
         private ICmdProcessorProvider _cmdProcessorProvider;
+        private IConnectProvider _connectProvider;
         private NetConnectConfig _netConfig;
         private System.Timers.Timer _pollingTimer;
         private TimeSpan _pollingInterval = TimeSpan.FromMinutes(1);
 
 
-        public RabbitListener(IMonitorPingProcessor monitorPingProcessor, ILogger logger, NetConnectConfig netConnectConfig, LocalProcessorStates localProcessorStates, ICmdProcessorProvider cmdProcessorProvider) : base(logger, DeriveSystemUrl(netConnectConfig), localProcessorStates as IRabbitListenerState)
+        public RabbitListener(IMonitorPingProcessor monitorPingProcessor, ILogger logger, NetConnectConfig netConnectConfig, LocalProcessorStates localProcessorStates, ICmdProcessorProvider cmdProcessorProvider, IConnectProvider connectProvider) : base(logger, DeriveSystemUrl(netConnectConfig), localProcessorStates as IRabbitListenerState)
         {
             _monitorPingProcessor = monitorPingProcessor;
             _cmdProcessorProvider = cmdProcessorProvider;
+            _connectProvider = connectProvider;
             //_appID = monitorPingProcessor.AppID;
             _netConfig = netConnectConfig;
             _netConfig.OnSystemUrlChangedAsync += HandleSystemUrlChangedAsync;
@@ -187,6 +189,30 @@ namespace NetworkMonitor.Objects.Repository
             {
                 ExchangeName = "getCmdProcessorSource" + _netConfig.AppID,
                 FuncName = "getCmdProcessorSource",
+                MessageTimeout = 120000
+            });
+            _rabbitMQObjs.Add(new RabbitMQObj()
+            {
+                ExchangeName = "addConnect" + _netConfig.AppID,
+                FuncName = "addConnect",
+                MessageTimeout = 120000
+            });
+            _rabbitMQObjs.Add(new RabbitMQObj()
+            {
+                ExchangeName = "deleteConnect" + _netConfig.AppID,
+                FuncName = "deleteConnect",
+                MessageTimeout = 120000
+            });
+            _rabbitMQObjs.Add(new RabbitMQObj()
+            {
+                ExchangeName = "getConnectList" + _netConfig.AppID,
+                FuncName = "getConnectList",
+                MessageTimeout = 120000
+            });
+            _rabbitMQObjs.Add(new RabbitMQObj()
+            {
+                ExchangeName = "getConnectSource" + _netConfig.AppID,
+                FuncName = "getConnectSource",
                 MessageTimeout = 120000
             });
 
@@ -482,6 +508,66 @@ namespace NetworkMonitor.Objects.Repository
                                 catch (Exception ex)
                                 {
                                     _logger.LogError(" Error : RabbitListener.DeclareConsumers.getCmdProcessorList " + ex.Message);
+                                }
+                            };
+                                break;
+                            case "addConnect":
+                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
+                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                            {
+                                try
+                                {
+                                    _ = AddConnect(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
+                                }
+                                catch (Exception ex)
+                                {
+                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.addConnect " + ex.Message);
+                                }
+                            };
+                                break;
+                            case "deleteConnect":
+                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
+                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                            {
+                                try
+                                {
+                                    _ = DeleteConnect(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
+                                }
+                                catch (Exception ex)
+                                {
+                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.deleteConnect " + ex.Message);
+                                }
+                            };
+                                break;
+                            case "getConnectList":
+                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
+                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                            {
+                                try
+                                {
+                                    _ = GetConnectList(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
+                                }
+                                catch (Exception ex)
+                                {
+                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.getConnectList " + ex.Message);
+                                }
+                            };
+                                break;
+                            case "getConnectSource":
+                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
+                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                            {
+                                try
+                                {
+                                    _ = GetConnectSource(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
+                                }
+                                catch (Exception ex)
+                                {
+                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.getConnectSource " + ex.Message);
                                 }
                             };
                                 break;
@@ -950,6 +1036,142 @@ namespace NetworkMonitor.Objects.Repository
             catch (Exception e)
             {
                 result.Message += $"Error : Failed to run get cmd processor list : Error was : {e.Message}";
+                _logger.LogError(result.Message);
+            }
+
+            return result;
+        }
+
+        public async Task<ResultObj> GetConnectList(ProcessorScanDataObj? processorScanDataObj)
+        {
+            var result = new ResultObj { Success = false };
+
+            if (processorScanDataObj == null)
+            {
+                result.Message += "Error : processorScanDataObj was null.";
+                _logger.LogError(result.Message);
+                return result;
+            }
+
+            if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
+            {
+                result.Message += "Error : AuthKey not valid.";
+                _logger.LogError(result.Message);
+                return result;
+            }
+
+            try
+            {
+                await _connectProvider.PublishAckMessage(processorScanDataObj);
+                result = await _connectProvider.PublishConnectList(processorScanDataObj);
+                _logger.LogInformation(result.Message);
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.Message = $"Error : Failed to run get connect list : Error was : {ex.Message}";
+                _logger.LogError(result.Message);
+            }
+
+            return result;
+        }
+
+        public async Task<ResultObj> GetConnectSource(ProcessorScanDataObj? processorScanDataObj)
+        {
+            var result = new ResultObj { Success = false };
+
+            if (processorScanDataObj == null)
+            {
+                result.Message += "Error : processorScanDataObj was null.";
+                _logger.LogError(result.Message);
+                return result;
+            }
+
+            if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
+            {
+                result.Message += "Error : AuthKey not valid.";
+                _logger.LogError(result.Message);
+                return result;
+            }
+
+            try
+            {
+                await _connectProvider.PublishAckMessage(processorScanDataObj);
+                result = await _connectProvider.PublishSourceCode(processorScanDataObj);
+                _logger.LogInformation(result.Message);
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.Message = $"Error : Failed to run get connect source : Error was : {ex.Message}";
+                _logger.LogError(result.Message);
+            }
+
+            return result;
+        }
+
+        private async Task<ResultObj> AddConnect(ProcessorScanDataObj? processorScanDataObj)
+        {
+            var result = new ResultObj { Success = false };
+
+            try
+            {
+                if (processorScanDataObj == null)
+                {
+                    result.Message += "Error : processorScanDataObj was null.";
+                    _logger.LogError(result.Message);
+                    return result;
+                }
+
+                if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
+                {
+                    result.Message += "Error : AuthKey not valid.";
+                    _logger.LogError(result.Message);
+                    return result;
+                }
+
+                await _connectProvider.PublishAckMessage(processorScanDataObj);
+                result = await _connectProvider.AddConnect(processorScanDataObj);
+                _logger.LogInformation(result.Message);
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.Message = $"Error adding connect: {ex.Message}";
+                _logger.LogError(result.Message);
+            }
+
+            return result;
+        }
+
+        private async Task<ResultObj> DeleteConnect(ProcessorScanDataObj? processorScanDataObj)
+        {
+            var result = new ResultObj { Success = false };
+
+            try
+            {
+                if (processorScanDataObj == null)
+                {
+                    result.Message += "Error : processorScanDataObj was null.";
+                    _logger.LogError(result.Message);
+                    return result;
+                }
+
+                if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
+                {
+                    result.Message += "Error : AuthKey not valid.";
+                    _logger.LogError(result.Message);
+                    return result;
+                }
+
+                await _connectProvider.PublishAckMessage(processorScanDataObj);
+                result = await _connectProvider.DeleteConnect(processorScanDataObj);
+                _logger.LogInformation(result.Message);
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.Message = $"Error deleting connect: {ex.Message}";
                 _logger.LogError(result.Message);
             }
 
