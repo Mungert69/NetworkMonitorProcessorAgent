@@ -5,9 +5,6 @@
 		},
 		{
 			"path": "../NetworkMonitorLib"
-		},
-		{
-			"path": "../NetworkMonitorService"
 		}
 	],
 	"settings": {
