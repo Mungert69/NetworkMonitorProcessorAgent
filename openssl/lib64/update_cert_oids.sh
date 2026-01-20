@@ -16,8 +16,9 @@ trap 'rm -f "$TMP_FILE"' EXIT
 curl -sSL "$SRC_URL" -o "$TMP_FILE"
 
 {
-  echo "# Quantum-safe certificate signature OIDs (oqs-provider ALGORITHMS.md)"
-  echo "# One OID per line. Lines starting with # are ignored."
+  echo "# Quantum-safe certificate signature OIDs and algorithm names (oqs-provider ALGORITHMS.md)"
+  echo "# Format: OID<space>algorithm_name"
+  echo "# One entry per line. Lines starting with # are ignored."
   echo
 
   awk '
@@ -26,10 +27,12 @@ curl -sSL "$SRC_URL" -o "$TMP_FILE"
     /OQS_TEMPLATE_FRAGMENT_OIDS_END/ { in_oids=0 }
     in_oids && /^\|/ {
       # Table format: | Algorithm name | default OID | enabled | env var |
-      # Fields split by | -> $3 is OID
+      # Fields split by | -> $2 is name, $3 is OID
+      name=$2
       oid=$3
+      gsub(/^[ \t]+|[ \t]+$/, "", name)
       gsub(/^[ \t]+|[ \t]+$/, "", oid)
-      if (oid != "" && oid != "default OID" && oid != "NULL") print oid
+      if (name != "" && name != "Algorithm name" && oid != "" && oid != "default OID" && oid != "NULL" && oid !~ /[-:]/) print oid " " name
     }
   ' "$TMP_FILE"
 } > "$OUT_FILE"
