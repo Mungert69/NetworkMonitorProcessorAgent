@@ -14,7 +14,6 @@ export BUILDKIT_PROGRESS=plain
 # Capture logs
 LOG_DIR="../_artifacts/logs"
 mkdir -p "$LOG_DIR"
-MERGE_MANIFESTS="${MERGE_MANIFESTS:-0}"
 
 # --- config ---
 PROJECT="NetworkMonitorProcessor-debian12.csproj"
@@ -37,6 +36,9 @@ DOCKER_IMAGE_FULL=$(grep -m1 'image:' "$DOCKER_COMPOSE_FILE" | awk '{ print $2 }
 DOCKER_IMAGE_NAME=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f1)
 DOCKER_IMAGE_TAG=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f2)
 echo "Docker Image Full is $DOCKER_IMAGE_FULL . Name is $DOCKER_IMAGE_NAME ."
+if [ "${MERGE_MANIFESTS:-0}" = "1" ]; then
+  echo "ℹ MERGE_MANIFESTS is ignored in this script. Use ./merge-multiarch-manifests --dev after both arch images are pushed."
+fi
 
 # Detect native architecture for this host.
 HOST_UNAME_ARCH="$(uname -m)"
@@ -85,13 +87,8 @@ docker buildx build --progress=plain \
   --push \
   . 2>&1 | tee "$LOG_DIR/msf.$TARGET_ARCH.build.log"
 
-# Optionally merge native tags into multi-arch tags after both platforms exist in registry.
-if [ "$MERGE_MANIFESTS" = "1" ]; then
-  ./merge-multiarch-manifests --dev
-  COMPOSE_IMAGE="$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG"
-else
-  COMPOSE_IMAGE="$ARCH_TAG"
-fi
+# Always run the native-arch image from this machine build.
+COMPOSE_IMAGE="$ARCH_TAG"
 
 # --- run via compose (use native arch tag unless merged manifest is requested) ---
 COMPOSE_OVERRIDE_FILE="$(mktemp)"
