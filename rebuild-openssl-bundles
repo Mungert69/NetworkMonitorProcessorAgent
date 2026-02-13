@@ -97,6 +97,8 @@ WORK_AMD64="$CODE_DIR/oqs-cross-amd64"
 WORK_ARM64="$CODE_DIR/oqs-cross-arm64"
 FAKEUID_BUILD_SCRIPT="$CODE_DIR/NetworkMonitor/build-fakeuid-linux"
 FAKEUID_OUT_BASE="$CODE_DIR/NetworkMonitor/processor-files/fakeuid"
+BUSYBOX_BUILD_SCRIPT="${BUSYBOX_BUILD_SCRIPT:-$HOME/NetworkMonitor/build-busybox-linux.sh}"
+BUSYBOX_OUT_BASE="${BUSYBOX_OUT_BASE:-$HOME/NetworkMonitor/out}"
 
 HOST_ARCH="$(uname -m)"
 
@@ -527,6 +529,44 @@ rebuild_fakeuid_bundles() {
   fi
 }
 
+copy_busybox_into_bundle() {
+  local arch="$1"
+  local src_bin="$2"
+  local src_license="$3"
+  local bundle_dir="$REPO_DIR/openssl-$arch"
+  [ -f "$src_bin" ] || { echo "Missing busybox artifact: $src_bin" >&2; exit 1; }
+  [ -f "$src_license" ] || { echo "Missing busybox license artifact: $src_license" >&2; exit 1; }
+  [ -d "$bundle_dir" ] || { echo "Missing bundle dir: $bundle_dir" >&2; exit 1; }
+
+  mkdir -p "$bundle_dir/bin"
+  cp -f "$src_bin" "$bundle_dir/bin/busybox"
+  cp -f "$src_license" "$bundle_dir/bin/LICENSE-busybox"
+}
+
+rebuild_busybox_bundles() {
+  [ -x "$BUSYBOX_BUILD_SCRIPT" ] || { echo "Missing executable script: $BUSYBOX_BUILD_SCRIPT" >&2; exit 1; }
+
+  log "Rebuilding busybox binaries via $BUSYBOX_BUILD_SCRIPT"
+  "$BUSYBOX_BUILD_SCRIPT" --arch "$ARCH" --defconfig defconfig --jobs "$JOBS"
+
+  if [ "$ARCH" = "amd64" ] || [ "$ARCH" = "all" ]; then
+    copy_busybox_into_bundle \
+      amd64 \
+      "$BUSYBOX_OUT_BASE/linux-x86_64/busybox-linux-x86_64" \
+      "$HOME/NetworkMonitor/LICENSE"
+    # Keep default ./openssl aligned to amd64 for native linux-x64 workflow.
+    mkdir -p "$REPO_DIR/openssl/bin"
+    cp -f "$BUSYBOX_OUT_BASE/linux-x86_64/busybox-linux-x86_64" "$REPO_DIR/openssl/bin/busybox"
+    cp -f "$HOME/NetworkMonitor/LICENSE" "$REPO_DIR/openssl/bin/LICENSE-busybox"
+  fi
+  if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "all" ]; then
+    copy_busybox_into_bundle \
+      arm64 \
+      "$BUSYBOX_OUT_BASE/linux-arm64/busybox-linux-arm64" \
+      "$HOME/NetworkMonitor/LICENSE"
+  fi
+}
+
 verify_bundles() {
   log "Verifying bundle architectures"
   local checks=()
@@ -575,9 +615,20 @@ verify_fakeuid_bundles() {
   fi
 }
 
+verify_busybox_bundles() {
+  log "Verifying busybox architectures"
+  if [ "$ARCH" = "amd64" ] || [ "$ARCH" = "all" ]; then
+    file -L "$REPO_DIR/openssl-amd64/bin/busybox" | grep -q 'x86-64' || { echo "amd64 busybox arch check failed" >&2; exit 1; }
+  fi
+  if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "all" ]; then
+    file -L "$REPO_DIR/openssl-arm64/bin/busybox" | grep -q 'ARM aarch64' || { echo "arm64 busybox arch check failed" >&2; exit 1; }
+  fi
+}
+
 if [ "$VERIFY_ONLY" = "1" ]; then
   verify_bundles
   verify_fakeuid_bundles
+  verify_busybox_bundles
   log "Verify-only complete."
   exit 0
 fi
@@ -602,8 +653,10 @@ fi
 
 stage_bundles
 rebuild_fakeuid_bundles
+rebuild_busybox_bundles
 verify_bundles
 verify_fakeuid_bundles
+verify_busybox_bundles
 rebuild_processor_dll_bundles
 
 log "All done."
