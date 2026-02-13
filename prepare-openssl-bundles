@@ -23,10 +23,10 @@ Environment overrides (optional):
   OPENSSL_SRC_ARM64  OQS_PROVIDER_SRC_ARM64  LIBOQS_SRC_ARM64
 
 Default source locations:
-  amd64 OpenSSL:      ~/code/openssl-3.5.4-linux
+  amd64 OpenSSL:      ~/code/openssl-3.5.5-linux (fallback: ~/code/openssl-3.5.4-linux)
   amd64 oqs-provider: ~/code/oqs-provider-linux
   amd64 liboqs:       ~/code/liboqs-linux
-  arm64 OpenSSL:      ~/code/openssl-3.5.4-linux-arm64
+  arm64 OpenSSL:      ~/code/openssl-3.5.5-linux-arm64 (fallback: ~/code/openssl-3.5.4-linux-arm64)
   arm64 oqs-provider: ~/code/oqs-provider-linux-arm64
   arm64 liboqs:       ~/code/liboqs-linux-arm64
 USAGE
@@ -76,11 +76,19 @@ cd "$REPO_DIR"
 
 TEMPLATE_DIR="${TEMPLATE_DIR:-$REPO_DIR/openssl}"
 
-OPENSSL_SRC_AMD64="${OPENSSL_SRC_AMD64:-$HOME/code/openssl-3.5.4-linux}"
+default_openssl_src_amd64="$HOME/code/openssl-3.5.5-linux"
+if [ ! -d "$default_openssl_src_amd64" ]; then
+  default_openssl_src_amd64="$HOME/code/openssl-3.5.4-linux"
+fi
+OPENSSL_SRC_AMD64="${OPENSSL_SRC_AMD64:-$default_openssl_src_amd64}"
 OQS_PROVIDER_SRC_AMD64="${OQS_PROVIDER_SRC_AMD64:-$HOME/code/oqs-provider-linux}"
 LIBOQS_SRC_AMD64="${LIBOQS_SRC_AMD64:-$HOME/code/liboqs-linux}"
 
-OPENSSL_SRC_ARM64="${OPENSSL_SRC_ARM64:-$HOME/code/openssl-3.5.4-linux-arm64}"
+default_openssl_src_arm64="$HOME/code/openssl-3.5.5-linux-arm64"
+if [ ! -d "$default_openssl_src_arm64" ]; then
+  default_openssl_src_arm64="$HOME/code/openssl-3.5.4-linux-arm64"
+fi
+OPENSSL_SRC_ARM64="${OPENSSL_SRC_ARM64:-$default_openssl_src_arm64}"
 OQS_PROVIDER_SRC_ARM64="${OQS_PROVIDER_SRC_ARM64:-$HOME/code/oqs-provider-linux-arm64}"
 LIBOQS_SRC_ARM64="${LIBOQS_SRC_ARM64:-$HOME/code/liboqs-linux-arm64}"
 
@@ -161,7 +169,21 @@ stage_arch() {
 
   # Optional: include shared liboqs if present.
   if [ -d "$liboqs_src" ]; then
-    find "$liboqs_src" -type f -name 'liboqs.so*' -exec cp -a {} "$target_dir/lib64/" \; 2>/dev/null || true
+    rm -f "$target_dir/lib64/liboqs.so"*
+    # Copy only the active liboqs symlink chain (avoid stale versions in reused dirs).
+    liboqs_link="$(find "$liboqs_src" -name 'liboqs.so' | head -n1 || true)"
+    if [ -n "$liboqs_link" ]; then
+      liboqs_dir="$(dirname "$liboqs_link")"
+      cp -aP "$liboqs_dir/liboqs.so" "$target_dir/lib64/" 2>/dev/null || true
+      if [ -L "$liboqs_dir/liboqs.so" ]; then
+        liboqs_l1="$(readlink "$liboqs_dir/liboqs.so")"
+        cp -aP "$liboqs_dir/$liboqs_l1" "$target_dir/lib64/" 2>/dev/null || true
+        if [ -L "$liboqs_dir/$liboqs_l1" ]; then
+          liboqs_l2="$(readlink "$liboqs_dir/$liboqs_l1")"
+          cp -aP "$liboqs_dir/$liboqs_l2" "$target_dir/lib64/" 2>/dev/null || true
+        fi
+      fi
+    fi
   fi
 
   # Helpful stamp for debugging runtime mixups.
