@@ -9,9 +9,7 @@ RUN mkdir -p /home/appuser && chown -R appuser:appuser /home/appuser
 ENV HOME=/home/appuser
 
 # ---- Parameters (overridable at build) ----
-# Keep Debian 13 feed to match runtime base.
-ARG DOTNET_DEBIAN_FEED=13
-ARG DOTNET_PACKAGE=aspnetcore-runtime-10.0
+ARG DOTNET_CHANNEL=10.0
 
 # OS deps: .NET runtime + Chromium/Puppeteer shared libs + xvfb + xauth + bash
 RUN set -eux; \
@@ -62,12 +60,25 @@ RUN set -eux; \
         xvfb \
         xauth \
     ; \
-    wget https://packages.microsoft.com/config/debian/${DOTNET_DEBIAN_FEED}/packages-microsoft-prod.deb -O /tmp/packages-microsoft-prod.deb; \
-    dpkg -i /tmp/packages-microsoft-prod.deb; \
-    rm /tmp/packages-microsoft-prod.deb; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends ${DOTNET_PACKAGE}; \
     rm -rf /var/lib/apt/lists/*
+
+# Install ASP.NET runtime directly (architecture-aware) to avoid Debian repo lag on arm64.
+ARG TARGETARCH
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+      amd64) DOTNET_ARCH=x64 ;; \
+      arm64) DOTNET_ARCH=arm64 ;; \
+      *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh; \
+    chmod +x /tmp/dotnet-install.sh; \
+    /tmp/dotnet-install.sh \
+      --channel "${DOTNET_CHANNEL}" \
+      --runtime aspnetcore \
+      --architecture "${DOTNET_ARCH}" \
+      --install-dir /usr/share/dotnet; \
+    ln -sf /usr/share/dotnet/dotnet /usr/bin/dotnet; \
+    rm -f /tmp/dotnet-install.sh
 
 WORKDIR /app
 COPY docker-context/publish/ ./
