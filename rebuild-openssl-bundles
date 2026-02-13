@@ -213,18 +213,36 @@ prepare_oqs_sources() {
   local workdir="$1"
   local liboqs_dir="$2"
   local oqsp_dir="$3"
+  local found
 
   mkdir -p "$workdir"
   download_if_missing "$LIBOQS_ZIP" "$LIBOQS_URL"
   download_if_missing "$OQSP_ZIP" "$OQSP_URL"
 
+  # Extract archives if target dirs are missing.
   if [ ! -d "$liboqs_dir" ]; then
     (cd "$workdir" && unzip -q "$LIBOQS_ZIP")
-    mv "$workdir/liboqs-${LIBOQS_VERSION}" "$liboqs_dir"
   fi
   if [ ! -d "$oqsp_dir" ]; then
     (cd "$workdir" && unzip -q "$OQSP_ZIP")
-    mv "$workdir/oqs-provider-${OQSP_VERSION}" "$oqsp_dir"
+  fi
+
+  # Normalize liboqs source dir.
+  if [ ! -d "$liboqs_dir" ]; then
+    found="$(find "$workdir" -maxdepth 1 -type d -name "liboqs-${LIBOQS_VERSION}*" | head -n1 || true)"
+    [ -n "$found" ] || { echo "Could not locate liboqs source under $workdir" >&2; exit 1; }
+    if [ "$found" != "$liboqs_dir" ]; then
+      mv "$found" "$liboqs_dir"
+    fi
+  fi
+
+  # Normalize oqs-provider source dir.
+  if [ ! -d "$oqsp_dir" ]; then
+    found="$(find "$workdir" -maxdepth 1 -type d -name "oqs-provider-${OQSP_VERSION}*" | head -n1 || true)"
+    [ -n "$found" ] || { echo "Could not locate oqs-provider source under $workdir" >&2; exit 1; }
+    if [ "$found" != "$oqsp_dir" ]; then
+      mv "$found" "$oqsp_dir"
+    fi
   fi
 }
 
