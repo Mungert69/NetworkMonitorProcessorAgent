@@ -157,11 +157,18 @@ stage_arch() {
   cp -a "$TEMPLATE_DIR" "$target_dir"
 
   mkdir -p "$target_dir/lib64"
+  mkdir -p "$target_dir/bin"
 
   # Replace OpenSSL shared libs in bundle.
   rm -f "$target_dir/lib64/libcrypto.so"* "$target_dir/lib64/libssl.so"*
   cp -a "$lib_dir"/libcrypto.so* "$target_dir/lib64/"
   cp -a "$lib_dir"/libssl.so* "$target_dir/lib64/"
+
+  # Replace OpenSSL CLI binary so bin/openssl matches bundle architecture.
+  if [ -f "$openssl_src/bin/openssl" ]; then
+    rm -f "$target_dir/bin/openssl"
+    cp -a "$openssl_src/bin/openssl" "$target_dir/bin/openssl"
+  fi
 
   # Replace provider module.
   rm -f "$target_dir/lib64/oqsprovider.so"*
