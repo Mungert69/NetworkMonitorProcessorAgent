@@ -157,6 +157,15 @@ ensure_host_build_deps() {
       binutils-aarch64-linux-gnu \
       libc6-dev-arm64-cross
   fi
+
+  # Cross toolchain needed when building amd64 on arm64 host.
+  if { [ "$HOST_ARCH" = "aarch64" ] || [ "$HOST_ARCH" = "arm64" ]; } && { [ "$ARCH" = "amd64" ] || [ "$ARCH" = "all" ]; }; then
+    install_apt_packages_if_missing \
+      gcc-x86-64-linux-gnu \
+      g++-x86-64-linux-gnu \
+      binutils-x86-64-linux-gnu \
+      libc6-dev-amd64-cross
+  fi
 }
 
 download_if_missing() {
@@ -210,13 +219,27 @@ build_openssl_amd64() {
   if [ "$PORTABLE_CPU" = "1" ]; then
     openssl_cfg+=(no-asm)
   fi
-  (
-    cd "$OPENSSL_BUILD_SRC_AMD64"
-    make distclean >/dev/null 2>&1 || true
-    ./Configure "${openssl_cfg[@]}"
-    make -j"$JOBS"
-    make install_sw
-  )
+  if [ "$HOST_ARCH" = "x86_64" ]; then
+    (
+      cd "$OPENSSL_BUILD_SRC_AMD64"
+      make distclean >/dev/null 2>&1 || true
+      ./Configure "${openssl_cfg[@]}"
+      make -j"$JOBS"
+      make install_sw
+    )
+  else
+    need_cmd x86_64-linux-gnu-gcc
+    need_cmd x86_64-linux-gnu-ar
+    need_cmd x86_64-linux-gnu-ranlib
+    (
+      cd "$OPENSSL_BUILD_SRC_AMD64"
+      make distclean >/dev/null 2>&1 || true
+      CC=x86_64-linux-gnu-gcc AR=x86_64-linux-gnu-ar RANLIB=x86_64-linux-gnu-ranlib \
+        ./Configure "${openssl_cfg[@]}"
+      make -j"$JOBS"
+      make install_sw
+    )
+  fi
 }
 
 build_openssl_arm64() {
@@ -270,6 +293,20 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 TC
 }
 
+write_toolchain_amd64() {
+  local tc_file="$1"
+  cat > "$tc_file" <<TC
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
+set(CMAKE_C_COMPILER x86_64-linux-gnu-gcc)
+set(CMAKE_CXX_COMPILER x86_64-linux-gnu-g++)
+set(CMAKE_AR x86_64-linux-gnu-ar)
+set(CMAKE_RANLIB x86_64-linux-gnu-ranlib)
+set(CMAKE_STRIP x86_64-linux-gnu-strip)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+TC
+}
+
 prepare_oqs_sources() {
   local workdir="$1"
   local liboqs_dir="$2"
@@ -313,30 +350,44 @@ build_liboqs_provider_amd64() {
 
   log "Building liboqs/oqs-provider amd64"
   if [ "$PORTABLE_CPU" = "1" ]; then
-    log "  CPU mode: portable (OQS_DIST_BUILD=ON, OQS_OPT_TARGET=generic)"
+    log "  CPU mode: portable (OQS_DIST_BUILD=OFF, OQS_OPT_TARGET=generic)"
   else
-    log "  CPU mode: optimized (OQS_OPT_TARGET=auto)"
+    log "  CPU mode: optimized (OQS_DIST_BUILD=ON, OQS_OPT_TARGET=auto)"
   fi
   prepare_oqs_sources "$WORK_AMD64" "$liboqs_src" "$oqsp_src"
 
   rm -rf "$LIBOQS_OUT_AMD64/usr/local" "$OQSP_OUT_AMD64/usr/local" "$OQSP_OUT_AMD64/home"
   local oqs_opt_target="auto"
+  local oqs_dist_build="ON"
   if [ "$PORTABLE_CPU" = "1" ]; then
     oqs_opt_target="generic"
+    oqs_dist_build="OFF"
+  fi
+  local toolchain_args=()
+  if [ "$HOST_ARCH" = "x86_64" ]; then
+    :
+  else
+    need_cmd x86_64-linux-gnu-gcc
+    need_cmd x86_64-linux-gnu-g++
+    local tc="$WORK_AMD64/x86_64-toolchain.cmake"
+    write_toolchain_amd64 "$tc"
+    toolchain_args=(-DCMAKE_TOOLCHAIN_FILE="$tc")
   fi
 
   cmake -S "$liboqs_src" -B "$liboqs_src/build-amd64" \
+    "${toolchain_args[@]}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DBUILD_SHARED_LIBS=ON \
     -DOQS_USE_OPENSSL=OFF \
-    -DOQS_DIST_BUILD=ON \
+    -DOQS_DIST_BUILD="$oqs_dist_build" \
     -DOQS_OPT_TARGET="$oqs_opt_target" \
     -DCMAKE_INSTALL_PREFIX=/usr/local
   cmake --build "$liboqs_src/build-amd64" -- -j"$JOBS"
   DESTDIR="$LIBOQS_OUT_AMD64" cmake --install "$liboqs_src/build-amd64"
 
   cmake -S "$oqsp_src" -B "$oqsp_src/build-amd64" \
+    "${toolchain_args[@]}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DOPENSSL_ROOT_DIR="$OPENSSL_OUT_AMD64" \
     -DOPENSSL_INCLUDE_DIR="$OPENSSL_OUT_AMD64/include" \
@@ -360,16 +411,18 @@ build_liboqs_provider_arm64() {
 
   log "Building liboqs/oqs-provider arm64"
   if [ "$PORTABLE_CPU" = "1" ]; then
-    log "  CPU mode: portable (OQS_DIST_BUILD=ON, OQS_OPT_TARGET=generic)"
+    log "  CPU mode: portable (OQS_DIST_BUILD=OFF, OQS_OPT_TARGET=generic)"
   else
-    log "  CPU mode: optimized (OQS_OPT_TARGET=auto)"
+    log "  CPU mode: optimized (OQS_DIST_BUILD=ON, OQS_OPT_TARGET=auto)"
   fi
   prepare_oqs_sources "$WORK_ARM64" "$liboqs_src" "$oqsp_src"
 
   rm -rf "$LIBOQS_OUT_ARM64/usr/local" "$OQSP_OUT_ARM64/usr/local" "$OQSP_OUT_ARM64/home"
   local oqs_opt_target="auto"
+  local oqs_dist_build="ON"
   if [ "$PORTABLE_CPU" = "1" ]; then
     oqs_opt_target="generic"
+    oqs_dist_build="OFF"
   fi
 
   local toolchain_args=()
@@ -389,7 +442,7 @@ build_liboqs_provider_arm64() {
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DBUILD_SHARED_LIBS=ON \
     -DOQS_USE_OPENSSL=OFF \
-    -DOQS_DIST_BUILD=ON \
+    -DOQS_DIST_BUILD="$oqs_dist_build" \
     -DOQS_OPT_TARGET="$oqs_opt_target" \
     -DCMAKE_INSTALL_PREFIX=/usr/local
   cmake --build "$liboqs_src/build-arm64" -- -j"$JOBS"
