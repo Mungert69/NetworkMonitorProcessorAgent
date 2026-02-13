@@ -481,6 +481,17 @@ stage_bundles() {
   )
 }
 
+rebuild_processor_dll_bundles() {
+  local make_dlls_script="$CODE_DIR/NetworkMonitorLib/make-dlls"
+  [ -x "$make_dlls_script" ] || { echo "Missing executable script: $make_dlls_script" >&2; exit 1; }
+
+  log "Rebuilding processor dll bundles via NetworkMonitorLib/make-dlls"
+  (
+    cd "$CODE_DIR/NetworkMonitorLib"
+    ./make-dlls
+  )
+}
+
 verify_bundles() {
   log "Verifying bundle architectures"
   local checks=()
@@ -545,5 +556,6 @@ fi
 
 stage_bundles
 verify_bundles
+rebuild_processor_dll_bundles
 
 log "All done."
