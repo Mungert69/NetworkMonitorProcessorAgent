@@ -8,6 +8,7 @@ Usage:
                            [--openssl-version X.Y.Z] [--liboqs-version X.Y.Z]
                            [--oqs-provider-version X.Y.Z] [--jobs N]
                            [--portable-cpu|--allow-cpu-optimized]
+                           [--install-deps|--no-install-deps]
 
 Examples:
   ./rebuild-openssl-bundles --arch all
@@ -30,6 +31,7 @@ OPENSSL_VERSION="3.5.5"
 LIBOQS_VERSION="0.14.0"
 OQSP_VERSION="0.10.0"
 PORTABLE_CPU=1
+AUTO_INSTALL_DEPS="${AUTO_INSTALL_DEPS:-1}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -51,6 +53,10 @@ while [ "$#" -gt 0 ]; do
       PORTABLE_CPU=1; shift ;;
     --allow-cpu-optimized)
       PORTABLE_CPU=0; shift ;;
+    --install-deps)
+      AUTO_INSTALL_DEPS=1; shift ;;
+    --no-install-deps)
+      AUTO_INSTALL_DEPS=0; shift ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -96,6 +102,61 @@ log() { printf '%s\n' "$*"; }
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1 || { echo "Missing required command: $1" >&2; exit 1; }
+}
+
+run_as_root() {
+  if [ "$(id -u)" -eq 0 ]; then
+    "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo "$@"
+  else
+    echo "Need root privileges to install dependencies (sudo not found)." >&2
+    exit 1
+  fi
+}
+
+install_apt_packages_if_missing() {
+  local -a pkgs=("$@")
+  local -a missing_pkgs=()
+  local p
+  for p in "${pkgs[@]}"; do
+    dpkg -s "$p" >/dev/null 2>&1 || missing_pkgs+=("$p")
+  done
+  if [ "${#missing_pkgs[@]}" -eq 0 ]; then
+    return 0
+  fi
+  log "Installing missing packages: ${missing_pkgs[*]}"
+  run_as_root apt-get update
+  run_as_root apt-get install -y "${missing_pkgs[@]}"
+}
+
+ensure_host_build_deps() {
+  [ "$AUTO_INSTALL_DEPS" = "1" ] || return 0
+
+  if ! command -v apt-get >/dev/null 2>&1; then
+    log "Auto dependency install skipped: apt-get not found."
+    return 0
+  fi
+
+  # Core build tooling used by this script.
+  install_apt_packages_if_missing \
+    build-essential \
+    cmake \
+    ninja-build \
+    pkg-config \
+    unzip \
+    curl \
+    wget \
+    perl
+
+  # Cross toolchain needed when building arm64 on x64 host.
+  if [ "$HOST_ARCH" = "x86_64" ] && { [ "$ARCH" = "arm64" ] || [ "$ARCH" = "all" ]; }; then
+    install_apt_packages_if_missing \
+      gcc-aarch64-linux-gnu \
+      g++-aarch64-linux-gnu \
+      binutils-aarch64-linux-gnu \
+      libc6-dev-arm64-cross
+  fi
 }
 
 download_if_missing() {
@@ -412,6 +473,7 @@ if [ "$VERIFY_ONLY" = "1" ]; then
 fi
 
 if [ "$SKIP_BUILD" != "1" ]; then
+  ensure_host_build_deps
   ensure_archives
   need_cmd cmake
   need_cmd unzip
