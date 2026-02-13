@@ -95,6 +95,8 @@ OQSP_OUT_ARM64="$CODE_DIR/oqs-provider-linux-arm64"
 
 WORK_AMD64="$CODE_DIR/oqs-cross-amd64"
 WORK_ARM64="$CODE_DIR/oqs-cross-arm64"
+FAKEUID_BUILD_SCRIPT="$CODE_DIR/NetworkMonitor/build-fakeuid-linux"
+FAKEUID_OUT_BASE="$CODE_DIR/NetworkMonitor/processor-files/fakeuid"
 
 HOST_ARCH="$(uname -m)"
 
@@ -492,6 +494,39 @@ rebuild_processor_dll_bundles() {
   )
 }
 
+copy_fakeuid_into_bundle() {
+  local arch="$1"
+  local src_so="$2"
+  local bundle_dir="$REPO_DIR/openssl-$arch"
+  [ -f "$src_so" ] || { echo "Missing fakeuid artifact: $src_so" >&2; exit 1; }
+  [ -d "$bundle_dir" ] || { echo "Missing bundle dir: $bundle_dir" >&2; exit 1; }
+
+  mkdir -p "$bundle_dir/lib64" "$bundle_dir/src"
+  cp -f "$src_so" "$bundle_dir/lib64/fakeuid.so"
+  cp -f "$src_so" "$bundle_dir/src/fakeuid.so"
+}
+
+rebuild_fakeuid_bundles() {
+  [ -x "$FAKEUID_BUILD_SCRIPT" ] || { echo "Missing executable script: $FAKEUID_BUILD_SCRIPT" >&2; exit 1; }
+
+  log "Rebuilding fakeuid shared objects via NetworkMonitor/build-fakeuid-linux"
+  (
+    cd "$CODE_DIR/NetworkMonitor"
+    ./build-fakeuid-linux --arch "$ARCH"
+  )
+
+  if [ "$ARCH" = "amd64" ] || [ "$ARCH" = "all" ]; then
+    copy_fakeuid_into_bundle amd64 "$FAKEUID_OUT_BASE/linux-amd64/fakeuid.so"
+    # Keep default ./openssl aligned to amd64 for native linux-x64 workflow.
+    mkdir -p "$REPO_DIR/openssl/lib64" "$REPO_DIR/openssl/src"
+    cp -f "$FAKEUID_OUT_BASE/linux-amd64/fakeuid.so" "$REPO_DIR/openssl/lib64/fakeuid.so"
+    cp -f "$FAKEUID_OUT_BASE/linux-amd64/fakeuid.so" "$REPO_DIR/openssl/src/fakeuid.so"
+  fi
+  if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "all" ]; then
+    copy_fakeuid_into_bundle arm64 "$FAKEUID_OUT_BASE/linux-arm64/fakeuid.so"
+  fi
+}
+
 verify_bundles() {
   log "Verifying bundle architectures"
   local checks=()
@@ -530,8 +565,19 @@ verify_bundles() {
   fi
 }
 
+verify_fakeuid_bundles() {
+  log "Verifying fakeuid.so architectures"
+  if [ "$ARCH" = "amd64" ] || [ "$ARCH" = "all" ]; then
+    file -L "$REPO_DIR/openssl-amd64/lib64/fakeuid.so" | grep -q 'x86-64' || { echo "amd64 fakeuid.so arch check failed" >&2; exit 1; }
+  fi
+  if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "all" ]; then
+    file -L "$REPO_DIR/openssl-arm64/lib64/fakeuid.so" | grep -q 'ARM aarch64' || { echo "arm64 fakeuid.so arch check failed" >&2; exit 1; }
+  fi
+}
+
 if [ "$VERIFY_ONLY" = "1" ]; then
   verify_bundles
+  verify_fakeuid_bundles
   log "Verify-only complete."
   exit 0
 fi
@@ -555,7 +601,9 @@ if [ "$SKIP_BUILD" != "1" ]; then
 fi
 
 stage_bundles
+rebuild_fakeuid_bundles
 verify_bundles
+verify_fakeuid_bundles
 rebuild_processor_dll_bundles
 
 log "All done."
