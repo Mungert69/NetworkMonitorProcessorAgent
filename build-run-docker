@@ -20,6 +20,7 @@ MERGE_MANIFESTS="${MERGE_MANIFESTS:-0}"
 PROJECT="NetworkMonitorProcessor-debian12.csproj"
 DOCKERFILE="Dockerfile.trixie"
 DOCKER_COMPOSE_FILE="$HOME/code/NetworkMonitor/docker-compose-run-processor.yml"
+COMPOSE_SERVICE_NAME="networkmonitorprocessor"
 CONTAINER_NAME="processor"
 
 # --- cleanup BEFORE tests (prevents duplicate types from stale publish) ---
@@ -79,10 +80,6 @@ docker buildx build --progress=plain \
   --push \
   . 2>&1 | tee "$LOG_DIR/base.$TARGET_ARCH.build.log"
 
-
-# --- run via compose ---
-docker compose --project-directory $FILES_DIR --env-file "$FILES_DIR/db-only-env" -f "$DOCKER_COMPOSE_FILE" up -d
-
 ## start second stage build for metasploit image
 
 # Build/push Metasploit image for native arch.
@@ -104,4 +101,18 @@ if [ "$MERGE_MANIFESTS" = "1" ]; then
     -t "$DOCKER_IMAGE_NAME:latest" \
     "$DOCKER_IMAGE_NAME:latest-amd64" \
     "$DOCKER_IMAGE_NAME:latest-arm64"
+  COMPOSE_IMAGE="$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG"
+else
+  COMPOSE_IMAGE="$ARCH_TAG"
 fi
+
+# --- run via compose (use native arch tag unless merged manifest is requested) ---
+COMPOSE_OVERRIDE_FILE="$(mktemp)"
+trap 'rm -f "$COMPOSE_OVERRIDE_FILE"' EXIT
+cat > "$COMPOSE_OVERRIDE_FILE" <<EOF
+services:
+  ${COMPOSE_SERVICE_NAME}:
+    image: ${COMPOSE_IMAGE}
+EOF
+docker compose --project-directory "$FILES_DIR" --env-file "$FILES_DIR/db-only-env" \
+  -f "$DOCKER_COMPOSE_FILE" -f "$COMPOSE_OVERRIDE_FILE" up -d

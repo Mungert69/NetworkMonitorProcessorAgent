@@ -40,8 +40,16 @@
     <ProjectReference Include="..\NetworkMonitorLib\NetworkMonitor.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Content Include="openssl\**">
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64'">
+    <Content Include="openssl-amd64\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>openssl\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-arm64'">
+    <Content Include="openssl-arm64\**">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <TargetPath>openssl\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>

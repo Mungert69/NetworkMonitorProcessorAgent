@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Create per-arch OpenSSL/OQS runtime bundles in this repo:
+#   ./openssl-amd64
+#   ./openssl-arm64
+# using the current ./openssl folder as a template for static assets.
+
+usage() {
+  cat <<USAGE
+Usage:
+  ./prepare-openssl-bundles [--arch amd64|arm64|all] [--activate amd64|arm64]
+
+Options:
+  --arch      Which bundle(s) to build. Default: all
+  --activate  Point ./openssl symlink to the selected bundle after build.
+              Safe mode: if ./openssl is a real directory, activation is refused.
+  -h, --help  Show this help.
+
+Environment overrides (optional):
+  TEMPLATE_DIR
+  OPENSSL_SRC_AMD64  OQS_PROVIDER_SRC_AMD64  LIBOQS_SRC_AMD64
+  OPENSSL_SRC_ARM64  OQS_PROVIDER_SRC_ARM64  LIBOQS_SRC_ARM64
+
+Default source locations:
+  amd64 OpenSSL:      ~/code/openssl-3.5.5-linux (fallback: ~/code/openssl-3.5.4-linux)
+  amd64 oqs-provider: ~/code/oqs-provider-linux
+  amd64 liboqs:       ~/code/liboqs-linux
+  arm64 OpenSSL:      ~/code/openssl-3.5.5-linux-arm64 (fallback: ~/code/openssl-3.5.4-linux-arm64)
+  arm64 oqs-provider: ~/code/oqs-provider-linux-arm64
+  arm64 liboqs:       ~/code/liboqs-linux-arm64
+USAGE
+}
+
+ARCH="all"
+ACTIVATE_ARCH=""
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --arch)
+      [ "$#" -ge 2 ] || { echo "Missing value for --arch" >&2; exit 2; }
+      ARCH="$2"
+      shift 2
+      ;;
+    --activate)
+      [ "$#" -ge 2 ] || { echo "Missing value for --activate" >&2; exit 2; }
+      ACTIVATE_ARCH="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+case "$ARCH" in
+  amd64|arm64|all) ;;
+  *) echo "Invalid --arch: $ARCH" >&2; exit 2 ;;
+esac
+
+if [ -n "$ACTIVATE_ARCH" ]; then
+  case "$ACTIVATE_ARCH" in
+    amd64|arm64) ;;
+    *) echo "Invalid --activate: $ACTIVATE_ARCH" >&2; exit 2 ;;
+  esac
+fi
+
+REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$REPO_DIR"
+
+TEMPLATE_DIR="${TEMPLATE_DIR:-$REPO_DIR/openssl}"
+
+default_openssl_src_amd64="$HOME/code/openssl-3.5.5-linux"
+if [ ! -d "$default_openssl_src_amd64" ]; then
+  default_openssl_src_amd64="$HOME/code/openssl-3.5.4-linux"
+fi
+OPENSSL_SRC_AMD64="${OPENSSL_SRC_AMD64:-$default_openssl_src_amd64}"
+OQS_PROVIDER_SRC_AMD64="${OQS_PROVIDER_SRC_AMD64:-$HOME/code/oqs-provider-linux}"
+LIBOQS_SRC_AMD64="${LIBOQS_SRC_AMD64:-$HOME/code/liboqs-linux}"
+
+default_openssl_src_arm64="$HOME/code/openssl-3.5.5-linux-arm64"
+if [ ! -d "$default_openssl_src_arm64" ]; then
+  default_openssl_src_arm64="$HOME/code/openssl-3.5.4-linux-arm64"
+fi
+OPENSSL_SRC_ARM64="${OPENSSL_SRC_ARM64:-$default_openssl_src_arm64}"
+OQS_PROVIDER_SRC_ARM64="${OQS_PROVIDER_SRC_ARM64:-$HOME/code/oqs-provider-linux-arm64}"
+LIBOQS_SRC_ARM64="${LIBOQS_SRC_ARM64:-$HOME/code/liboqs-linux-arm64}"
+
+find_file() {
+  local root="$1"
+  local pattern="$2"
+  find "$root" -type f -name "$pattern" 2>/dev/null | head -n1
+}
+
+find_lib_dir() {
+  local root="$1"
+  local lib_file
+  lib_file="$(find_file "$root" 'libcrypto.so*')"
+  if [ -z "$lib_file" ]; then
+    return 1
+  fi
+  dirname "$lib_file"
+}
+
+stage_arch() {
+  local arch="$1"
+  local openssl_src oqs_src liboqs_src target_dir lib_dir oqsprovider
+
+  case "$arch" in
+    amd64)
+      openssl_src="$OPENSSL_SRC_AMD64"
+      oqs_src="$OQS_PROVIDER_SRC_AMD64"
+      liboqs_src="$LIBOQS_SRC_AMD64"
+      ;;
+    arm64)
+      openssl_src="$OPENSSL_SRC_ARM64"
+      oqs_src="$OQS_PROVIDER_SRC_ARM64"
+      liboqs_src="$LIBOQS_SRC_ARM64"
+      ;;
+    *)
+      echo "Unsupported arch: $arch" >&2
+      return 1
+      ;;
+  esac
+
+  target_dir="$REPO_DIR/openssl-$arch"
+
+  [ -d "$TEMPLATE_DIR" ] || { echo "Template dir not found: $TEMPLATE_DIR" >&2; return 1; }
+  [ -d "$openssl_src" ] || { echo "OpenSSL source dir not found for $arch: $openssl_src" >&2; return 1; }
+  [ -d "$oqs_src" ] || { echo "oqs-provider source dir not found for $arch: $oqs_src" >&2; return 1; }
+
+  lib_dir="$(find_lib_dir "$openssl_src")" || {
+    echo "Could not locate libcrypto.so* under $openssl_src" >&2
+    return 1
+  }
+
+  oqsprovider="$(find_file "$oqs_src" 'oqsprovider*.so')"
+  [ -n "$oqsprovider" ] || {
+    echo "Could not locate oqsprovider*.so under $oqs_src" >&2
+    return 1
+  }
+
+  echo "Preparing bundle for $arch"
+  echo "  template   : $TEMPLATE_DIR"
+  echo "  openssl src: $openssl_src"
+  echo "  provider src: $oqs_src"
+  [ -d "$liboqs_src" ] && echo "  liboqs src : $liboqs_src"
+  echo "  output     : $target_dir"
+
+  rm -rf "$target_dir"
+  cp -a "$TEMPLATE_DIR" "$target_dir"
+
+  mkdir -p "$target_dir/lib64"
+
+  # Replace OpenSSL shared libs in bundle.
+  rm -f "$target_dir/lib64/libcrypto.so"* "$target_dir/lib64/libssl.so"*
+  cp -a "$lib_dir"/libcrypto.so* "$target_dir/lib64/"
+  cp -a "$lib_dir"/libssl.so* "$target_dir/lib64/"
+
+  # Replace provider module.
+  rm -f "$target_dir/lib64/oqsprovider.so"*
+  cp -a "$oqsprovider" "$target_dir/lib64/oqsprovider.so"
+
+  # Optional: include shared liboqs if present.
+  if [ -d "$liboqs_src" ]; then
+    rm -f "$target_dir/lib64/liboqs.so"*
+    # Copy only the active liboqs symlink chain (avoid stale versions in reused dirs).
+    liboqs_link="$(find "$liboqs_src" -name 'liboqs.so' | head -n1 || true)"
+    if [ -n "$liboqs_link" ]; then
+      liboqs_dir="$(dirname "$liboqs_link")"
+      cp -aP "$liboqs_dir/liboqs.so" "$target_dir/lib64/" 2>/dev/null || true
+      if [ -L "$liboqs_dir/liboqs.so" ]; then
+        liboqs_l1="$(readlink "$liboqs_dir/liboqs.so")"
+        cp -aP "$liboqs_dir/$liboqs_l1" "$target_dir/lib64/" 2>/dev/null || true
+        if [ -L "$liboqs_dir/$liboqs_l1" ]; then
+          liboqs_l2="$(readlink "$liboqs_dir/$liboqs_l1")"
+          cp -aP "$liboqs_dir/$liboqs_l2" "$target_dir/lib64/" 2>/dev/null || true
+        fi
+      fi
+    fi
+  fi
+
+  # Helpful stamp for debugging runtime mixups.
+  cat > "$target_dir/lib64/.bundle-arch" <<STAMP
+$arch
+STAMP
+
+  echo "  staged: $target_dir"
+}
+
+if [ "$ARCH" = "all" ] || [ "$ARCH" = "amd64" ]; then
+  stage_arch amd64
+fi
+if [ "$ARCH" = "all" ] || [ "$ARCH" = "arm64" ]; then
+  stage_arch arm64
+fi
+
+if [ -n "$ACTIVATE_ARCH" ]; then
+  target_link="openssl-$ACTIVATE_ARCH"
+  [ -d "$target_link" ] || { echo "Cannot activate missing bundle: $target_link" >&2; exit 1; }
+
+  if [ -L "$REPO_DIR/openssl" ]; then
+    ln -sfn "$target_link" "$REPO_DIR/openssl"
+    echo "Activated ./openssl -> $target_link"
+  elif [ -d "$REPO_DIR/openssl" ]; then
+    echo "Refusing to replace real directory ./openssl in safe mode." >&2
+    echo "Rename it manually or convert it to a symlink first." >&2
+    exit 1
+  else
+    ln -s "$target_link" "$REPO_DIR/openssl"
+    echo "Activated ./openssl -> $target_link"
+  fi
+fi
+
+echo "Done."
