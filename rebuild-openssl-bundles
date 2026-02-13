@@ -1,0 +1,369 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+usage() {
+  cat <<USAGE
+Usage:
+  ./rebuild-openssl-bundles [--arch amd64|arm64|all] [--skip-build] [--verify-only]
+                           [--openssl-version X.Y.Z] [--liboqs-version X.Y.Z]
+                           [--oqs-provider-version X.Y.Z] [--jobs N]
+
+Examples:
+  ./rebuild-openssl-bundles --arch all
+  ./rebuild-openssl-bundles --arch arm64 --skip-build
+  ./rebuild-openssl-bundles --verify-only
+
+Notes:
+  - Builds and stages OpenSSL/OQS bundles used by NetworkMonitorProcessorAgent.
+  - Uses ~/code as source/artifact root by default.
+  - Missing archives are auto-downloaded from official upstream URLs.
+USAGE
+}
+
+ARCH="all"
+SKIP_BUILD=0
+VERIFY_ONLY=0
+JOBS="$(nproc)"
+OPENSSL_VERSION="3.5.5"
+LIBOQS_VERSION="0.14.0"
+OQSP_VERSION="0.10.0"
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --arch)
+      ARCH="$2"; shift 2 ;;
+    --skip-build)
+      SKIP_BUILD=1; shift ;;
+    --verify-only)
+      VERIFY_ONLY=1; SKIP_BUILD=1; shift ;;
+    --openssl-version)
+      OPENSSL_VERSION="$2"; shift 2 ;;
+    --liboqs-version)
+      LIBOQS_VERSION="$2"; shift 2 ;;
+    --oqs-provider-version)
+      OQSP_VERSION="$2"; shift 2 ;;
+    --jobs)
+      JOBS="$2"; shift 2 ;;
+    -h|--help)
+      usage; exit 0 ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      usage >&2
+      exit 2 ;;
+  esac
+done
+
+case "$ARCH" in
+  amd64|arm64|all) ;;
+  *) echo "Invalid --arch: $ARCH" >&2; exit 2 ;;
+esac
+
+REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
+CODE_DIR="${CODE_DIR:-$HOME/code}"
+
+OPENSSL_TAR="$CODE_DIR/openssl-${OPENSSL_VERSION}.tar.gz"
+OPENSSL_SRC_BASE="$CODE_DIR/openssl-${OPENSSL_VERSION}"
+OPENSSL_BUILD_SRC_AMD64="$CODE_DIR/openssl-${OPENSSL_VERSION}-build-amd64"
+OPENSSL_BUILD_SRC_ARM64="$CODE_DIR/openssl-${OPENSSL_VERSION}-build-arm64"
+OPENSSL_OUT_AMD64="$CODE_DIR/openssl-${OPENSSL_VERSION}-linux"
+OPENSSL_OUT_ARM64="$CODE_DIR/openssl-${OPENSSL_VERSION}-linux-arm64"
+
+LIBOQS_ZIP="$CODE_DIR/${LIBOQS_VERSION}.zip"
+OQSP_ZIP="$CODE_DIR/${OQSP_VERSION}.zip"
+
+OPENSSL_URL="${OPENSSL_URL:-https://www.openssl.org/source/openssl-${OPENSSL_VERSION}.tar.gz}"
+LIBOQS_URL="${LIBOQS_URL:-https://github.com/open-quantum-safe/liboqs/archive/refs/tags/${LIBOQS_VERSION}.zip}"
+OQSP_URL="${OQSP_URL:-https://github.com/open-quantum-safe/oqs-provider/archive/refs/tags/${OQSP_VERSION}.zip}"
+
+LIBOQS_OUT_AMD64="$CODE_DIR/liboqs-linux"
+LIBOQS_OUT_ARM64="$CODE_DIR/liboqs-linux-arm64"
+OQSP_OUT_AMD64="$CODE_DIR/oqs-provider-linux"
+OQSP_OUT_ARM64="$CODE_DIR/oqs-provider-linux-arm64"
+
+WORK_AMD64="$CODE_DIR/oqs-cross-amd64"
+WORK_ARM64="$CODE_DIR/oqs-cross-arm64"
+
+HOST_ARCH="$(uname -m)"
+
+log() { printf '%s\n' "$*"; }
+
+need_cmd() {
+  command -v "$1" >/dev/null 2>&1 || { echo "Missing required command: $1" >&2; exit 1; }
+}
+
+download_if_missing() {
+  local path="$1"
+  local url="$2"
+  [ -f "$path" ] && return 0
+
+  mkdir -p "$(dirname "$path")"
+  log "Downloading $(basename "$path") from: $url"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fL --retry 3 --retry-delay 2 -o "$path" "$url"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -O "$path" "$url"
+  else
+    echo "Neither curl nor wget is available for download." >&2
+    exit 1
+  fi
+}
+
+ensure_archives() {
+  download_if_missing "$OPENSSL_TAR" "$OPENSSL_URL"
+  download_if_missing "$LIBOQS_ZIP" "$LIBOQS_URL"
+  download_if_missing "$OQSP_ZIP" "$OQSP_URL"
+}
+
+ensure_openssl_source() {
+  download_if_missing "$OPENSSL_TAR" "$OPENSSL_URL"
+  if [ ! -d "$OPENSSL_SRC_BASE" ]; then
+    (cd "$CODE_DIR" && tar -xf "$OPENSSL_TAR")
+  fi
+}
+
+prepare_build_tree() {
+  local src="$1"
+  local dst="$2"
+  if [ ! -d "$dst" ]; then
+    cp -a "$src" "$dst"
+  fi
+}
+
+build_openssl_amd64() {
+  log "Building OpenSSL amd64 (${OPENSSL_VERSION})"
+  ensure_openssl_source
+  prepare_build_tree "$OPENSSL_SRC_BASE" "$OPENSSL_BUILD_SRC_AMD64"
+  (
+    cd "$OPENSSL_BUILD_SRC_AMD64"
+    make distclean >/dev/null 2>&1 || true
+    ./Configure --prefix="$OPENSSL_OUT_AMD64" --libdir=lib64 linux-x86_64 shared no-tests
+    make -j"$JOBS"
+    make install_sw
+  )
+}
+
+build_openssl_arm64() {
+  log "Building OpenSSL arm64 (${OPENSSL_VERSION})"
+  ensure_openssl_source
+  prepare_build_tree "$OPENSSL_SRC_BASE" "$OPENSSL_BUILD_SRC_ARM64"
+
+  if [ "$HOST_ARCH" = "aarch64" ] || [ "$HOST_ARCH" = "arm64" ]; then
+    (
+      cd "$OPENSSL_BUILD_SRC_ARM64"
+      make distclean >/dev/null 2>&1 || true
+      ./Configure --prefix="$OPENSSL_OUT_ARM64" --libdir=lib64 linux-aarch64 shared no-tests
+      make -j"$JOBS"
+      make install_sw
+    )
+  else
+    need_cmd aarch64-linux-gnu-gcc
+    need_cmd aarch64-linux-gnu-ar
+    need_cmd aarch64-linux-gnu-ranlib
+    (
+      cd "$OPENSSL_BUILD_SRC_ARM64"
+      make distclean >/dev/null 2>&1 || true
+      CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-ar RANLIB=aarch64-linux-gnu-ranlib \
+        ./Configure --prefix="$OPENSSL_OUT_ARM64" --libdir=lib64 linux-aarch64 shared no-tests
+      make -j"$JOBS"
+      make install_sw
+    )
+  fi
+}
+
+write_toolchain_arm64() {
+  local tc_file="$1"
+  cat > "$tc_file" <<TC
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)
+set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++)
+set(CMAKE_AR aarch64-linux-gnu-ar)
+set(CMAKE_RANLIB aarch64-linux-gnu-ranlib)
+set(CMAKE_STRIP aarch64-linux-gnu-strip)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+TC
+}
+
+prepare_oqs_sources() {
+  local workdir="$1"
+  local liboqs_dir="$2"
+  local oqsp_dir="$3"
+
+  mkdir -p "$workdir"
+  download_if_missing "$LIBOQS_ZIP" "$LIBOQS_URL"
+  download_if_missing "$OQSP_ZIP" "$OQSP_URL"
+
+  if [ ! -d "$liboqs_dir" ]; then
+    (cd "$workdir" && unzip -q "$LIBOQS_ZIP")
+    mv "$workdir/liboqs-${LIBOQS_VERSION}" "$liboqs_dir"
+  fi
+  if [ ! -d "$oqsp_dir" ]; then
+    (cd "$workdir" && unzip -q "$OQSP_ZIP")
+    mv "$workdir/oqs-provider-${OQSP_VERSION}" "$oqsp_dir"
+  fi
+}
+
+build_liboqs_provider_amd64() {
+  local liboqs_src="$WORK_AMD64/liboqs-${LIBOQS_VERSION}"
+  local oqsp_src="$WORK_AMD64/oqs-provider-${OQSP_VERSION}"
+
+  log "Building liboqs/oqs-provider amd64"
+  prepare_oqs_sources "$WORK_AMD64" "$liboqs_src" "$oqsp_src"
+
+  rm -rf "$LIBOQS_OUT_AMD64/usr/local" "$OQSP_OUT_AMD64/usr/local" "$OQSP_OUT_AMD64/home"
+
+  cmake -S "$liboqs_src" -B "$liboqs_src/build-amd64" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DBUILD_SHARED_LIBS=ON \
+    -DOQS_USE_OPENSSL=OFF \
+    -DCMAKE_INSTALL_PREFIX=/usr/local
+  cmake --build "$liboqs_src/build-amd64" -- -j"$JOBS"
+  DESTDIR="$LIBOQS_OUT_AMD64" cmake --install "$liboqs_src/build-amd64"
+
+  cmake -S "$oqsp_src" -B "$oqsp_src/build-amd64" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DOPENSSL_ROOT_DIR="$OPENSSL_OUT_AMD64" \
+    -DOPENSSL_INCLUDE_DIR="$OPENSSL_OUT_AMD64/include" \
+    -DOPENSSL_CRYPTO_LIBRARY="$OPENSSL_OUT_AMD64/lib64/libcrypto.a" \
+    -DOPENSSL_SSL_LIBRARY="$OPENSSL_OUT_AMD64/lib64/libssl.a" \
+    -Dliboqs_DIR="$LIBOQS_OUT_AMD64/usr/local/lib/cmake/liboqs" \
+    -DBUILD_TESTING=OFF \
+    -DCMAKE_INSTALL_PREFIX=/usr/local
+  cmake --build "$oqsp_src/build-amd64" -- -j"$JOBS"
+  DESTDIR="$OQSP_OUT_AMD64" cmake --install "$oqsp_src/build-amd64"
+
+  mkdir -p "$OQSP_OUT_AMD64/usr/local/lib/ossl-modules"
+  local provider
+  provider="$(find "$OQSP_OUT_AMD64" -type f -name 'oqsprovider.so' | head -n1 || true)"
+  [ -n "$provider" ] && cp -f "$provider" "$OQSP_OUT_AMD64/usr/local/lib/ossl-modules/oqsprovider.so"
+}
+
+build_liboqs_provider_arm64() {
+  local liboqs_src="$WORK_ARM64/liboqs-${LIBOQS_VERSION}"
+  local oqsp_src="$WORK_ARM64/oqs-provider-${OQSP_VERSION}"
+
+  log "Building liboqs/oqs-provider arm64"
+  prepare_oqs_sources "$WORK_ARM64" "$liboqs_src" "$oqsp_src"
+
+  rm -rf "$LIBOQS_OUT_ARM64/usr/local" "$OQSP_OUT_ARM64/usr/local" "$OQSP_OUT_ARM64/home"
+
+  local toolchain_args=()
+  if [ "$HOST_ARCH" = "aarch64" ] || [ "$HOST_ARCH" = "arm64" ]; then
+    :
+  else
+    need_cmd aarch64-linux-gnu-gcc
+    need_cmd aarch64-linux-gnu-g++
+    local tc="$WORK_ARM64/aarch64-toolchain.cmake"
+    write_toolchain_arm64 "$tc"
+    toolchain_args=(-DCMAKE_TOOLCHAIN_FILE="$tc")
+  fi
+
+  cmake -S "$liboqs_src" -B "$liboqs_src/build-arm64" \
+    "${toolchain_args[@]}" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DBUILD_SHARED_LIBS=ON \
+    -DOQS_USE_OPENSSL=OFF \
+    -DCMAKE_INSTALL_PREFIX=/usr/local
+  cmake --build "$liboqs_src/build-arm64" -- -j"$JOBS"
+  DESTDIR="$LIBOQS_OUT_ARM64" cmake --install "$liboqs_src/build-arm64"
+
+  cmake -S "$oqsp_src" -B "$oqsp_src/build-arm64" \
+    "${toolchain_args[@]}" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DOPENSSL_ROOT_DIR="$OPENSSL_OUT_ARM64" \
+    -DOPENSSL_INCLUDE_DIR="$OPENSSL_OUT_ARM64/include" \
+    -DOPENSSL_CRYPTO_LIBRARY="$OPENSSL_OUT_ARM64/lib64/libcrypto.a" \
+    -DOPENSSL_SSL_LIBRARY="$OPENSSL_OUT_ARM64/lib64/libssl.a" \
+    -Dliboqs_DIR="$LIBOQS_OUT_ARM64/usr/local/lib/cmake/liboqs" \
+    -DBUILD_TESTING=OFF \
+    -DCMAKE_INSTALL_PREFIX=/usr/local
+  cmake --build "$oqsp_src/build-arm64" -- -j"$JOBS"
+  DESTDIR="$OQSP_OUT_ARM64" cmake --install "$oqsp_src/build-arm64"
+
+  mkdir -p "$OQSP_OUT_ARM64/usr/local/lib/ossl-modules"
+  local provider
+  provider="$(find "$OQSP_OUT_ARM64" -type f -name 'oqsprovider.so' | head -n1 || true)"
+  [ -n "$provider" ] && cp -f "$provider" "$OQSP_OUT_ARM64/usr/local/lib/ossl-modules/oqsprovider.so"
+}
+
+stage_bundles() {
+  log "Staging bundles into NetworkMonitorProcessorAgent"
+  (
+    cd "$REPO_DIR"
+    OPENSSL_SRC_AMD64="$OPENSSL_OUT_AMD64" \
+    OPENSSL_SRC_ARM64="$OPENSSL_OUT_ARM64" \
+    OQS_PROVIDER_SRC_AMD64="$OQSP_OUT_AMD64" \
+    OQS_PROVIDER_SRC_ARM64="$OQSP_OUT_ARM64" \
+    LIBOQS_SRC_AMD64="$LIBOQS_OUT_AMD64" \
+    LIBOQS_SRC_ARM64="$LIBOQS_OUT_ARM64" \
+    ./prepare-openssl-bundles --arch "$ARCH"
+  )
+}
+
+verify_bundles() {
+  log "Verifying bundle architectures"
+  local checks=()
+  case "$ARCH" in
+    amd64)
+      checks+=("$REPO_DIR/openssl-amd64/lib64/libcrypto.so")
+      checks+=("$REPO_DIR/openssl-amd64/lib64/oqsprovider.so")
+      checks+=("$REPO_DIR/openssl-amd64/lib64/liboqs.so")
+      ;;
+    arm64)
+      checks+=("$REPO_DIR/openssl-arm64/lib64/libcrypto.so")
+      checks+=("$REPO_DIR/openssl-arm64/lib64/oqsprovider.so")
+      checks+=("$REPO_DIR/openssl-arm64/lib64/liboqs.so")
+      ;;
+    all)
+      checks+=("$REPO_DIR/openssl-amd64/lib64/libcrypto.so")
+      checks+=("$REPO_DIR/openssl-amd64/lib64/oqsprovider.so")
+      checks+=("$REPO_DIR/openssl-amd64/lib64/liboqs.so")
+      checks+=("$REPO_DIR/openssl-arm64/lib64/libcrypto.so")
+      checks+=("$REPO_DIR/openssl-arm64/lib64/oqsprovider.so")
+      checks+=("$REPO_DIR/openssl-arm64/lib64/liboqs.so")
+      ;;
+  esac
+
+  file -L "${checks[@]}"
+
+  if [ "$ARCH" = "amd64" ] || [ "$ARCH" = "all" ]; then
+    file -L "$REPO_DIR/openssl-amd64/lib64/libcrypto.so" | grep -q 'x86-64' || { echo "amd64 libcrypto arch check failed" >&2; exit 1; }
+    file -L "$REPO_DIR/openssl-amd64/lib64/oqsprovider.so" | grep -q 'x86-64' || { echo "amd64 oqsprovider arch check failed" >&2; exit 1; }
+    file -L "$REPO_DIR/openssl-amd64/lib64/liboqs.so" | grep -q 'x86-64' || { echo "amd64 liboqs arch check failed" >&2; exit 1; }
+  fi
+  if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "all" ]; then
+    file -L "$REPO_DIR/openssl-arm64/lib64/libcrypto.so" | grep -q 'ARM aarch64' || { echo "arm64 libcrypto arch check failed" >&2; exit 1; }
+    file -L "$REPO_DIR/openssl-arm64/lib64/oqsprovider.so" | grep -q 'ARM aarch64' || { echo "arm64 oqsprovider arch check failed" >&2; exit 1; }
+    file -L "$REPO_DIR/openssl-arm64/lib64/liboqs.so" | grep -q 'ARM aarch64' || { echo "arm64 liboqs arch check failed" >&2; exit 1; }
+  fi
+}
+
+if [ "$VERIFY_ONLY" = "1" ]; then
+  verify_bundles
+  log "Verify-only complete."
+  exit 0
+fi
+
+if [ "$SKIP_BUILD" != "1" ]; then
+  ensure_archives
+  need_cmd cmake
+  need_cmd unzip
+  need_cmd tar
+  need_cmd make
+
+  if [ "$ARCH" = "amd64" ] || [ "$ARCH" = "all" ]; then
+    build_openssl_amd64
+    build_liboqs_provider_amd64
+  fi
+  if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "all" ]; then
+    build_openssl_arm64
+    build_liboqs_provider_arm64
+  fi
+fi
+
+stage_bundles
+verify_bundles
+
+log "All done."
