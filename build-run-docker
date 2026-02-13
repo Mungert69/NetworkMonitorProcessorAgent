@@ -14,8 +14,7 @@ export BUILDKIT_PROGRESS=plain
 # Capture logs
 LOG_DIR="../_artifacts/logs"
 mkdir -p "$LOG_DIR"
-PLATFORMS="linux/amd64,linux/arm64"
-ARCHES="amd64 arm64"
+MERGE_MANIFESTS="${MERGE_MANIFESTS:-0}"
 
 # --- config ---
 PROJECT="NetworkMonitorProcessor-debian12.csproj"
@@ -38,10 +37,17 @@ DOCKER_IMAGE_NAME=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f1)
 DOCKER_IMAGE_TAG=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f2)
 echo "Docker Image Full is $DOCKER_IMAGE_FULL . Name is $DOCKER_IMAGE_NAME ."
 
-# Ensure multi-arch builder exists and is ready
-docker buildx inspect multiarch-builder >/dev/null 2>&1 || docker buildx create --name multiarch-builder --use
-docker buildx use multiarch-builder
-docker buildx inspect --bootstrap
+# Detect native architecture for this host.
+HOST_UNAME_ARCH="$(uname -m)"
+case "$HOST_UNAME_ARCH" in
+  x86_64) TARGET_ARCH="amd64"; DOTNET_ARCH="x64" ;;
+  aarch64|arm64) TARGET_ARCH="arm64"; DOTNET_ARCH="arm64" ;;
+  *)
+    echo "Unsupported host architecture: $HOST_UNAME_ARCH" >&2
+    exit 1
+    ;;
+esac
+echo "Native build target: $TARGET_ARCH (dotnet arch: $DOTNET_ARCH)"
 
 # >>> build & stage shared DLLs used by the Processor (run in its own dir) <<<
 MAKE_DIR="$HOME/code/NetworkMonitorLib"
@@ -53,37 +59,25 @@ fi
 # --- tests ---
 dotnet test "$PROJECT"
 
-# --- publish/build/push per arch, then create multi-arch manifest ---
+# --- publish/build/push only native arch on this machine ---
 ARTIFACTS_DIR="../_artifacts/processor"
-BASE_IMAGE_REFS=""
-for ARCH in $ARCHES; do
-  case "$ARCH" in
-    amd64) DOTNET_ARCH="x64" ;;
-    arm64) DOTNET_ARCH="arm64" ;;
-    *) echo "Unsupported arch: $ARCH" >&2; exit 1 ;;
-  esac
+PUBLISH_DIR="$ARTIFACTS_DIR/publish-$TARGET_ARCH"
+rm -rf "$PUBLISH_DIR"
+mkdir -p "$PUBLISH_DIR"
+dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --os linux --arch "$DOTNET_ARCH"
 
-  PUBLISH_DIR="$ARTIFACTS_DIR/publish-$ARCH"
-  rm -rf "$PUBLISH_DIR"
-  mkdir -p "$PUBLISH_DIR"
-  dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --os linux --arch "$DOTNET_ARCH"
+STAGING_DIR="./docker-context/publish"
+rm -rf "./docker-context"
+mkdir -p "$STAGING_DIR"
+cp -a "$PUBLISH_DIR/." "$STAGING_DIR/"
 
-  STAGING_DIR="./docker-context/publish"
-  rm -rf "./docker-context"
-  mkdir -p "$STAGING_DIR"
-  cp -a "$PUBLISH_DIR/." "$STAGING_DIR/"
-
-  ARCH_TAG="$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG-$ARCH"
-  docker buildx build --progress=plain \
-    --platform "linux/$ARCH" \
-    -f "$DOCKERFILE" \
-    -t "$ARCH_TAG" \
-    --push \
-    . 2>&1 | tee "$LOG_DIR/base.$ARCH.build.log"
-  BASE_IMAGE_REFS="$BASE_IMAGE_REFS $ARCH_TAG"
-done
-
-docker buildx imagetools create -t "$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG" $BASE_IMAGE_REFS
+ARCH_TAG="$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG-$TARGET_ARCH"
+docker buildx build --progress=plain \
+  --platform "linux/$TARGET_ARCH" \
+  -f "$DOCKERFILE" \
+  -t "$ARCH_TAG" \
+  --push \
+  . 2>&1 | tee "$LOG_DIR/base.$TARGET_ARCH.build.log"
 
 
 # --- run via compose ---
@@ -91,11 +85,23 @@ docker compose --project-directory $FILES_DIR --env-file "$FILES_DIR/db-only-env
 
 ## start second stage build for metasploit image
 
-# Build/push Metasploit image as multi-arch from the multi-arch base tag
+# Build/push Metasploit image for native arch.
 docker buildx build --progress=plain \
-  --platform "$PLATFORMS" \
+  --platform "linux/$TARGET_ARCH" \
   -f Dockerfile.msf \
-  --build-arg BASE_IMAGE="$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG" \
-  -t "$DOCKER_IMAGE_NAME:latest" \
+  --build-arg BASE_IMAGE="$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG-$TARGET_ARCH" \
+  -t "$DOCKER_IMAGE_NAME:latest-$TARGET_ARCH" \
   --push \
-  . 2>&1 | tee "$LOG_DIR/msf.build.log"
+  . 2>&1 | tee "$LOG_DIR/msf.$TARGET_ARCH.build.log"
+
+# Optionally merge native tags into multi-arch tags after both platforms exist in registry.
+if [ "$MERGE_MANIFESTS" = "1" ]; then
+  docker buildx imagetools create \
+    -t "$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG" \
+    "$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG-amd64" \
+    "$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG-arm64"
+  docker buildx imagetools create \
+    -t "$DOCKER_IMAGE_NAME:latest" \
+    "$DOCKER_IMAGE_NAME:latest-amd64" \
+    "$DOCKER_IMAGE_NAME:latest-arm64"
+fi

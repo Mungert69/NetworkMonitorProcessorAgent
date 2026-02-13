@@ -18,7 +18,6 @@ RUN set -eux; \
         wget curl gnupg ca-certificates \
         bash \
         libcap2-bin gosu nmap \
-        # Chromium/Puppeteer runtime deps
         libasound2 \
         libatk1.0-0 \
         libatk-bridge2.0-0 \
@@ -56,7 +55,6 @@ RUN set -eux; \
         libvulkan1 \
         fonts-liberation \
         xdg-utils \
-        # headless display
         xvfb \
         xauth \
     ; \
