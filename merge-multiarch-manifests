@@ -1,0 +1,92 @@
+#!/bin/sh
+set -eu
+
+usage() {
+  cat <<USAGE
+Usage:
+  ./merge-multiarch-manifests [--dev] [--live] [--all]
+
+Options:
+  --dev   Merge tags from docker-compose-run-processor-dev.yml
+  --live  Merge tags from docker-compose-run-processor.yml
+  --all   Merge both dev and live (default)
+USAGE
+}
+
+DO_MODE_DEV=0
+DO_MODE_LIVE=0
+
+if [ "$#" -eq 0 ]; then
+  DO_MODE_DEV=1
+  DO_MODE_LIVE=1
+fi
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dev) DO_MODE_DEV=1 ;;
+    --live) DO_MODE_LIVE=1 ;;
+    --all)
+      DO_MODE_DEV=1
+      DO_MODE_LIVE=1
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+if [ "$DO_MODE_DEV" -eq 0 ] && [ "$DO_MODE_LIVE" -eq 0 ]; then
+  echo "Nothing selected. Use --dev, --live, or --all." >&2
+  exit 2
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+NETWORKMONITOR_DIR="${NETWORKMONITOR_DIR:-$HOME/code/NetworkMonitor}"
+
+merge_one() {
+  compose_file="$1"
+  [ -f "$compose_file" ] || {
+    echo "Compose file not found: $compose_file" >&2
+    exit 1
+  }
+
+  image_full="$(grep -m1 'image:' "$compose_file" | awk '{ print $2 }')"
+  [ -n "$image_full" ] || {
+    echo "Could not parse image from: $compose_file" >&2
+    exit 1
+  }
+
+  image_name="${image_full%:*}"
+  image_tag="${image_full##*:}"
+
+  echo "Merging multi-arch manifests for: $image_name"
+  echo "  release tag: $image_tag"
+
+  docker buildx imagetools create \
+    -t "$image_name:$image_tag" \
+    "$image_name:$image_tag-amd64" \
+    "$image_name:$image_tag-arm64"
+
+  docker buildx imagetools create \
+    -t "$image_name:latest" \
+    "$image_name:latest-amd64" \
+    "$image_name:latest-arm64"
+}
+
+if [ "$DO_MODE_DEV" -eq 1 ]; then
+  merge_one "$NETWORKMONITOR_DIR/docker-compose-run-processor-dev.yml"
+fi
+
+if [ "$DO_MODE_LIVE" -eq 1 ]; then
+  merge_one "$NETWORKMONITOR_DIR/docker-compose-run-processor.yml"
+fi
+
+echo "Done."
+
