@@ -14,6 +14,8 @@ export BUILDKIT_PROGRESS=plain
 # Capture logs
 LOG_DIR="../_artifacts/logs"
 mkdir -p "$LOG_DIR"
+PLATFORMS="linux/amd64,linux/arm64"
+ARCHES="amd64 arm64"
 
 # --- config ---
 PROJECT="NetworkMonitorProcessor-debian12.csproj"
@@ -36,6 +38,11 @@ DOCKER_IMAGE_NAME=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f1)
 DOCKER_IMAGE_TAG=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f2)
 echo "Docker Image Full is $DOCKER_IMAGE_FULL . Name is $DOCKER_IMAGE_NAME ."
 
+# Ensure multi-arch builder exists and is ready
+docker buildx inspect multiarch-builder >/dev/null 2>&1 || docker buildx create --name multiarch-builder --use
+docker buildx use multiarch-builder
+docker buildx inspect --bootstrap
+
 # >>> build & stage shared DLLs used by the Processor (run in its own dir) <<<
 MAKE_DIR="$HOME/code/NetworkMonitorLib"
 if ! ( cd "$MAKE_DIR" && ./make-dlls ); then
@@ -46,39 +53,49 @@ fi
 # --- tests ---
 dotnet test "$PROJECT"
 
-# --- publish on host (outside project tree) ---
+# --- publish/build/push per arch, then create multi-arch manifest ---
 ARTIFACTS_DIR="../_artifacts/processor"
-PUBLISH_DIR="$ARTIFACTS_DIR/publish"
-rm -rf "$PUBLISH_DIR"
-mkdir -p "$PUBLISH_DIR"
-dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --os linux --arch x64
+BASE_IMAGE_REFS=""
+for ARCH in $ARCHES; do
+  case "$ARCH" in
+    amd64) DOTNET_ARCH="x64" ;;
+    arm64) DOTNET_ARCH="arm64" ;;
+    *) echo "Unsupported arch: $ARCH" >&2; exit 1 ;;
+  esac
 
-# --- stage into docker build context (so COPY is allowed) ---
-STAGING_DIR="./docker-context/publish"
-rm -rf "./docker-context"
-mkdir -p "$STAGING_DIR"
-cp -a "$PUBLISH_DIR/." "$STAGING_DIR/"
+  PUBLISH_DIR="$ARTIFACTS_DIR/publish-$ARCH"
+  rm -rf "$PUBLISH_DIR"
+  mkdir -p "$PUBLISH_DIR"
+  dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --os linux --arch "$DOTNET_ARCH"
 
-# --- build docker image (Debian 13 runtime + .NET runtime from Debian 12 repo) ---
-docker build --progress=plain -f "$DOCKERFILE" -t "$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG" . 2>&1 | tee "$LOG_DIR/base.build.log"
+  STAGING_DIR="./docker-context/publish"
+  rm -rf "./docker-context"
+  mkdir -p "$STAGING_DIR"
+  cp -a "$PUBLISH_DIR/." "$STAGING_DIR/"
+
+  ARCH_TAG="$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG-$ARCH"
+  docker buildx build --progress=plain \
+    --platform "linux/$ARCH" \
+    -f "$DOCKERFILE" \
+    -t "$ARCH_TAG" \
+    --push \
+    . 2>&1 | tee "$LOG_DIR/base.$ARCH.build.log"
+  BASE_IMAGE_REFS="$BASE_IMAGE_REFS $ARCH_TAG"
+done
+
+docker buildx imagetools create -t "$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG" $BASE_IMAGE_REFS
 
 
 # --- run via compose ---
 docker compose --project-directory $FILES_DIR --env-file "$FILES_DIR/db-only-env" -f "$DOCKER_COMPOSE_FILE" up -d
 
-
-docker push "$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG"  # Push the "tag" tag
-
 ## start second stage build for metasploit image
 
-# Resolve the digest of the base you just pushed
-BASE_REF="$(docker inspect --format='{{index .RepoDigests 0}}' "$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG")"
-
-# Build the Metasploit image from the exact base digest
-docker build --progress=plain \
+# Build/push Metasploit image as multi-arch from the multi-arch base tag
+docker buildx build --progress=plain \
+  --platform "$PLATFORMS" \
   -f Dockerfile.msf \
-  --build-arg BASE_IMAGE="$BASE_REF" \
-  -t "$DOCKER_IMAGE_NAME:latest" . 2>&1 | tee "$LOG_DIR/msf.build.log"
-
-docker push "$DOCKER_IMAGE_NAME:latest"
-
+  --build-arg BASE_IMAGE="$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG" \
+  -t "$DOCKER_IMAGE_NAME:latest" \
+  --push \
+  . 2>&1 | tee "$LOG_DIR/msf.build.log"
