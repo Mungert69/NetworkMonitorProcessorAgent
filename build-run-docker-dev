@@ -36,9 +36,6 @@ DOCKER_IMAGE_FULL=$(grep -m1 'image:' "$DOCKER_COMPOSE_FILE" | awk '{ print $2 }
 DOCKER_IMAGE_NAME=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f1)
 DOCKER_IMAGE_TAG=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f2)
 echo "Docker Image Full is $DOCKER_IMAGE_FULL . Name is $DOCKER_IMAGE_NAME ."
-if [ "${MERGE_MANIFESTS:-0}" = "1" ]; then
-  echo "ℹ MERGE_MANIFESTS is ignored in this script. Use ./merge-multiarch-manifests --dev after both arch images are pushed."
-fi
 
 # Detect native architecture for this host.
 HOST_UNAME_ARCH="$(uname -m)"
@@ -100,3 +97,25 @@ services:
 EOF
 docker compose --project-directory "$FILES_DIR" --env-file "$FILES_DIR/db-only-env" \
   -f "$DOCKER_COMPOSE_FILE" -f "$COMPOSE_OVERRIDE_FILE" up -d
+
+# --- best-effort auto-merge when both arch tags exist on registry ---
+ref_exists() {
+  docker buildx imagetools inspect "$1" >/dev/null 2>&1
+}
+
+RELEASE_AMD64="$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG-amd64"
+RELEASE_ARM64="$DOCKER_IMAGE_NAME:$DOCKER_IMAGE_TAG-arm64"
+LATEST_AMD64="$DOCKER_IMAGE_NAME:latest-amd64"
+LATEST_ARM64="$DOCKER_IMAGE_NAME:latest-arm64"
+
+if ref_exists "$RELEASE_AMD64" && ref_exists "$RELEASE_ARM64" && \
+   ref_exists "$LATEST_AMD64" && ref_exists "$LATEST_ARM64"; then
+  echo "Both amd64/arm64 tags are available. Merging dev multi-arch manifests..."
+  ./merge-multiarch-manifests --dev
+else
+  echo "Skipping merge (not all tags available yet)."
+  ref_exists "$RELEASE_AMD64" || echo "  missing: $RELEASE_AMD64"
+  ref_exists "$RELEASE_ARM64" || echo "  missing: $RELEASE_ARM64"
+  ref_exists "$LATEST_AMD64" || echo "  missing: $LATEST_AMD64"
+  ref_exists "$LATEST_ARM64" || echo "  missing: $LATEST_ARM64"
+fi
