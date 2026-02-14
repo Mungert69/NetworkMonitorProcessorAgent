@@ -321,6 +321,27 @@ prepare_oqs_sources() {
   download_if_missing "$LIBOQS_ZIP" "$LIBOQS_URL"
   download_if_missing "$OQSP_ZIP" "$OQSP_URL"
 
+  # Validate source trees; stale partial directories can survive from interrupted runs.
+  local liboqs_ok=1
+  local oqsp_ok=1
+  [ -f "$liboqs_dir/CMakeLists.txt" ] || liboqs_ok=0
+  [ -f "$liboqs_dir/src/oqs.h" ] || liboqs_ok=0
+  [ -f "$liboqs_dir/src/oqsconfig.h.cmake" ] || liboqs_ok=0
+  [ -f "$liboqs_dir/src/kem/kem.h" ] || liboqs_ok=0
+  [ -d "$liboqs_dir/src/kem/ml_kem" ] || liboqs_ok=0
+  [ -d "$liboqs_dir/src/sig/ml_dsa" ] || liboqs_ok=0
+  if [ "$liboqs_ok" = "0" ] && [ -d "$liboqs_dir" ]; then
+    log "Detected incomplete liboqs tree at $liboqs_dir; cleaning for fresh extract"
+    rm -rf "$liboqs_dir"
+  fi
+
+  [ -f "$oqsp_dir/CMakeLists.txt" ] || oqsp_ok=0
+  [ -d "$oqsp_dir/oqsprov" ] || oqsp_ok=0
+  if [ "$oqsp_ok" = "0" ] && [ -d "$oqsp_dir" ]; then
+    log "Detected incomplete oqs-provider tree at $oqsp_dir; cleaning for fresh extract"
+    rm -rf "$oqsp_dir"
+  fi
+
   # Extract archives if target dirs are missing.
   if [ ! -d "$liboqs_dir" ]; then
     (cd "$workdir" && unzip -q "$LIBOQS_ZIP")
@@ -346,6 +367,12 @@ prepare_oqs_sources() {
       mv "$found" "$oqsp_dir"
     fi
   fi
+
+  # Final sanity check (fail early with actionable message).
+  [ -f "$liboqs_dir/CMakeLists.txt" ] || { echo "liboqs source missing CMakeLists.txt at $liboqs_dir" >&2; exit 1; }
+  [ -f "$liboqs_dir/src/oqsconfig.h.cmake" ] || { echo "liboqs source appears incomplete at $liboqs_dir (missing src/oqsconfig.h.cmake). Delete $liboqs_dir and re-run." >&2; exit 1; }
+  [ -d "$liboqs_dir/src/kem/ml_kem" ] || { echo "liboqs source appears incomplete at $liboqs_dir (missing src/kem/ml_kem)." >&2; exit 1; }
+  [ -f "$oqsp_dir/CMakeLists.txt" ] || { echo "oqs-provider source missing CMakeLists.txt at $oqsp_dir" >&2; exit 1; }
 }
 
 build_liboqs_provider_amd64() {
