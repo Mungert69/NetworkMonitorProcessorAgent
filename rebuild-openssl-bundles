@@ -489,10 +489,10 @@ rebuild_processor_dll_bundles() {
   local make_dlls_script="$CODE_DIR/NetworkMonitorLib/make-dlls"
   [ -x "$make_dlls_script" ] || { echo "Missing executable script: $make_dlls_script" >&2; exit 1; }
 
-  log "Rebuilding processor dll bundles via NetworkMonitorLib/make-dlls"
+  log "Rebuilding processor dll bundles via NetworkMonitorLib/make-dlls --no-android"
   (
     cd "$CODE_DIR/NetworkMonitorLib"
-    ./make-dlls
+    ./make-dlls --no-android
   )
 }
 

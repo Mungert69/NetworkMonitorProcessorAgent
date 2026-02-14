@@ -51,7 +51,8 @@ echo "Native build target: $TARGET_ARCH (dotnet arch: $DOTNET_ARCH)"
 
 # >>> build & stage shared DLLs used by the Processor (run in its own dir) <<<
 MAKE_DIR="$HOME/code/NetworkMonitorLib"
-if ! ( cd "$MAKE_DIR" && ./make-dlls ); then
+echo "Running make-dlls with --no-android"
+if ! ( cd "$MAKE_DIR" && ./make-dlls --no-android ); then
   echo "make-dlls failed — check $MAKE_DIR/script_debug.log" >&2
   exit 1
 fi
