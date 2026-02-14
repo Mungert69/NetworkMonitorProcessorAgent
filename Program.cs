@@ -51,9 +51,7 @@ namespace NetworkMonitor.Processor
             using var loggerFactory = LoggerFactory.Create(builder =>
             {
                 builder
-                    .AddFilter("Microsoft", LogLevel.Information)
-                    .AddFilter("System", LogLevel.Information)
-                    .AddFilter("Program", LogLevel.Debug)
+                    .AddConfiguration(config.GetSection("Logging"))
                     .AddSimpleConsole(options =>
                     {
                         options.TimestampFormat = "yyyy-MM-dd HH:mm:ss ";
