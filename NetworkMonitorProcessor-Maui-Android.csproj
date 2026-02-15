@@ -14,7 +14,7 @@
 
 
 <PropertyGroup>
-  <DefaultItemExcludes>$(DefaultItemExcludes);openssl\**\*</DefaultItemExcludes>
+  <DefaultItemExcludes>$(DefaultItemExcludes);openssl\**\*;openssl-arm64\**\*;openssl-amd64\**\*</DefaultItemExcludes>
 </PropertyGroup>
 
 
