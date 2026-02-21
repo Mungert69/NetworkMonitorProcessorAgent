@@ -36,6 +36,8 @@ namespace NetworkMonitor.Processor.Services
         private readonly IProtectedConfigManager _protectedConfigManager;
         private readonly SemaphoreSlim _configPersistenceLock = new(1, 1);
         private readonly IReadOnlyList<ProtectedParameter> _protectedParameters;
+        private DateTime _nextLegacyAuthRefreshAttemptUtc = DateTime.MinValue;
+        private static readonly TimeSpan LegacyAuthRefreshCooldown = TimeSpan.FromHours(6);
 
         public string AppID => _netConfig.AppID;
 
@@ -489,6 +491,15 @@ namespace NetworkMonitor.Processor.Services
                 await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, result.Success);
             }
 
+            if (result.Success)
+            {
+                var refreshResult = await RequestLegacyAuthRefreshIfNeeded("init");
+                if (!string.IsNullOrWhiteSpace(refreshResult.Message))
+                {
+                    result.Message += " " + refreshResult.Message;
+                }
+            }
+
             try
             {
                 if (_monitorPingInfoView != null) SetMonitorPingInfoView();
@@ -519,6 +530,70 @@ namespace NetworkMonitor.Processor.Services
             _processorStates.IsSetup = result.Success;
             if (result.Success) result.Message += " Success : Setup completed ";
             _processorStates.SetupMessage = result.Message;
+            return result;
+        }
+
+        private async Task<ResultObj> RequestLegacyAuthRefreshIfNeeded(string reason)
+        {
+            var result = new ResultObj
+            {
+                Success = true,
+                Message = " LegacyAuthRefresh : "
+            };
+
+            if (_netConfig.AgentUserFlow.IsAuthorized)
+            {
+                result.Message += "Skipped user-authorized agent.";
+                return result;
+            }
+
+            if (string.IsNullOrWhiteSpace(_netConfig.AuthKey) || _netConfig.AuthKey.StartsWith("v3:", StringComparison.Ordinal))
+            {
+                result.Message += "Skipped modern auth key.";
+                return result;
+            }
+
+            if (DateTime.UtcNow < _nextLegacyAuthRefreshAttemptUtc)
+            {
+                result.Message += "Skipped due to cooldown.";
+                return result;
+            }
+
+            if (string.IsNullOrWhiteSpace(_netConfig.AppID) || string.IsNullOrWhiteSpace(_netConfig.Owner))
+            {
+                result.Success = false;
+                result.Message += "Error : Missing AppID or Owner.";
+                return result;
+            }
+
+            try
+            {
+                var processorObj = new ProcessorObj
+                {
+                    AppID = _netConfig.AppID,
+                    Owner = _netConfig.Owner,
+                    Location = string.IsNullOrWhiteSpace(_netConfig.MonitorLocation) ? _netConfig.AppID : _netConfig.MonitorLocation,
+                    IsPrivate = false,
+                    IsEnabled = true,
+                    MaxLoad = _netConfig.LocalSystemUrl.MaxLoad,
+                    RabbitHost = _netConfig.LocalSystemUrl.RabbitHostName ?? string.Empty,
+                    RabbitPort = _netConfig.LocalSystemUrl.RabbitPort,
+                    DisabledCommands = _netConfig.DisabledCommands,
+                    DisabledEndPointTypes = _netConfig.DisabledEndpointTypes
+                };
+
+                await _rabbitRepo.PublishAsync("genAuthKey", processorObj);
+                _nextLegacyAuthRefreshAttemptUtc = DateTime.UtcNow.Add(LegacyAuthRefreshCooldown);
+                result.Message += $"Requested key refresh ({reason}) for AppID {_netConfig.AppID}.";
+            }
+            catch (Exception ex)
+            {
+                _nextLegacyAuthRefreshAttemptUtc = DateTime.UtcNow.Add(TimeSpan.FromMinutes(30));
+                result.Success = false;
+                result.Message += $"Error : Failed to request key refresh. Error was : {ex.Message}";
+                _logger.LogError("Failed to request legacy auth refresh for AppID {AppID}. Error: {Error}", _netConfig.AppID, ex.Message);
+            }
+
             return result;
         }
 
