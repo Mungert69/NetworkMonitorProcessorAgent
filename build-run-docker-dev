@@ -71,6 +71,7 @@ docker buildx build --progress=plain \
   -f "$DOCKERFILE" \
   -t "$ARCH_TAG" \
   --push \
+  --load \
   . 2>&1 | tee "$LOG_DIR/base.$TARGET_ARCH.build.log"
 
 ## start second stage build for metasploit image
