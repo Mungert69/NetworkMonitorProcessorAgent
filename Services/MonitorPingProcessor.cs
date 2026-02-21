@@ -541,12 +541,6 @@ namespace NetworkMonitor.Processor.Services
                 Message = " LegacyAuthRefresh : "
             };
 
-            if (_netConfig.AgentUserFlow.IsAuthorized)
-            {
-                result.Message += "Skipped user-authorized agent.";
-                return result;
-            }
-
             if (string.IsNullOrWhiteSpace(_netConfig.AuthKey) || _netConfig.AuthKey.StartsWith("v3:", StringComparison.Ordinal))
             {
                 result.Message += "Skipped modern auth key.";
