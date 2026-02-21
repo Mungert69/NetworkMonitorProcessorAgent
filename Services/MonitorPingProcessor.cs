@@ -491,15 +491,6 @@ namespace NetworkMonitor.Processor.Services
                 await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, result.Success);
             }
 
-            if (result.Success)
-            {
-                var refreshResult = await RequestLegacyAuthRefreshIfNeeded("init");
-                if (!string.IsNullOrWhiteSpace(refreshResult.Message))
-                {
-                    result.Message += " " + refreshResult.Message;
-                }
-            }
-
             try
             {
                 if (_monitorPingInfoView != null) SetMonitorPingInfoView();
@@ -530,6 +521,54 @@ namespace NetworkMonitor.Processor.Services
             _processorStates.IsSetup = result.Success;
             if (result.Success) result.Message += " Success : Setup completed ";
             _processorStates.SetupMessage = result.Message;
+            return result;
+        }
+
+        public async Task<ResultObj> RefreshAuthKey(RefreshAuthKeyObj refreshAuthKeyObj)
+        {
+            var result = new ResultObj
+            {
+                Success = false,
+                Message = " RefreshAuthKey : "
+            };
+
+            if (refreshAuthKeyObj == null)
+            {
+                result.Message += "Error : refreshAuthKeyObj was null.";
+                return result;
+            }
+
+            var refreshUser = refreshAuthKeyObj.RefreshUserAgent;
+            var refreshSystem = refreshAuthKeyObj.RefreshSystemAgent;
+
+            if (refreshUser == refreshSystem)
+            {
+                result.Message += "Error : specify exactly one target (user or system).";
+                return result;
+            }
+
+            var isUserAuthorizedAgent = _netConfig.AgentUserFlow.IsAuthorized;
+            if (refreshUser && !isUserAuthorizedAgent)
+            {
+                result.Success = true;
+                result.Message += "Skipped system agent for user refresh request.";
+                return result;
+            }
+
+            if (refreshSystem && isUserAuthorizedAgent)
+            {
+                result.Success = true;
+                result.Message += "Skipped user-authorized agent for system refresh request.";
+                return result;
+            }
+
+            var reason = string.IsNullOrWhiteSpace(refreshAuthKeyObj.Reason)
+                ? "rabbit-refresh"
+                : refreshAuthKeyObj.Reason.Trim();
+
+            var refreshResult = await RequestLegacyAuthRefreshIfNeeded(reason);
+            result.Success = refreshResult.Success;
+            result.Message += refreshResult.Message;
             return result;
         }
 

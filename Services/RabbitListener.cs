@@ -24,6 +24,7 @@ namespace NetworkMonitor.Objects.Repository
         ResultObj QueueDic(ProcessorQueueDicObj queueDicObj);
         Task<ResultObj> WakeUp();
         Task<ResultObj> ProcessorUserEvent(ProcessorUserEventObj processorUserEventObj);
+        Task<ResultObj> RefreshAuthKey(RefreshAuthKeyObj refreshAuthKeyObj);
         Task Shutdown();
         Task<ResultObj> Setup();
     }
@@ -141,6 +142,12 @@ namespace NetworkMonitor.Objects.Repository
             {
                 ExchangeName = "processorUserEvent" + _netConfig.AppID,
                 FuncName = "processorUserEvent",
+                MessageTimeout = 600000
+            });
+            _rabbitMQObjs.Add(new RabbitMQObj()
+            {
+                ExchangeName = "refreshAuthKey" + _netConfig.AppID,
+                FuncName = "refreshAuthKey",
                 MessageTimeout = 600000
             });
             _rabbitMQObjs.Add(new RabbitMQObj()
@@ -385,6 +392,21 @@ namespace NetworkMonitor.Objects.Repository
                                 catch (Exception ex)
                                 {
                                     _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorUserEvent " + ex.Message);
+                                }
+                            };
+                                break;
+                            case "refreshAuthKey":
+                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
+                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                            {
+                                try
+                                {
+                                    result = await RefreshAuthKey(ConvertToObject<RefreshAuthKeyObj>(model, ea));
+                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
+                                }
+                                catch (Exception ex)
+                                {
+                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.refreshAuthKey " + ex.Message);
                                 }
                             };
                                 break;
@@ -1508,6 +1530,40 @@ namespace NetworkMonitor.Objects.Repository
                 result.Message += connectResult.Message;
                 result.Success = connectResult.Success;
                 result.Data = connectResult.Data;
+                if (result.Success == true)
+                    _logger.LogInformation(result.Message);
+                else _logger.LogError(result.Message);
+            }
+            catch (Exception e)
+            {
+                result.Data = null;
+                result.Success = false;
+                result.Message += " Error : Failed to receive message : Error was : " + e.Message + " ";
+                _logger.LogError(result.Message);
+            }
+            return result;
+        }
+
+        public async Task<ResultObj> RefreshAuthKey(RefreshAuthKeyObj? refreshAuthKeyObj)
+        {
+            ResultObj result = new ResultObj();
+            result.Success = false;
+            result.Message = "MessageAPI : RefreshAuthKey : ";
+            if (refreshAuthKeyObj == null)
+            {
+                result.Success = false;
+                result.Message += " Error : refreshAuthKeyObj was null .";
+                _logger.LogError(result.Message);
+                return result;
+
+            }
+
+            try
+            {
+                ResultObj refreshResult = await _monitorPingProcessor.RefreshAuthKey(refreshAuthKeyObj);
+                result.Message += refreshResult.Message;
+                result.Success = refreshResult.Success;
+                result.Data = refreshResult.Data;
                 if (result.Success == true)
                     _logger.LogInformation(result.Message);
                 else _logger.LogError(result.Message);
