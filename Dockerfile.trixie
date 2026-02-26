@@ -61,6 +61,7 @@ RUN set -eux; \
         xdg-utils \
         xvfb \
         xauth \
+        ffmpeg \
     ; \
     rm -rf /var/lib/apt/lists/*
 
