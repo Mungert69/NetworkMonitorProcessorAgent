@@ -29,6 +29,7 @@ namespace NetworkMonitor.Processor.Services
     }
     public class AuthService : IAuthService
     {
+        private static readonly TimeSpan AuthCompletionTimeout = TimeSpan.FromSeconds(45);
         private readonly string _grantType = "urn:ietf:params:oauth:grant-type:device_code";
         private string _tokenEndpoint = "";
         private string _deviceAuthEndpoint = "";
@@ -447,6 +448,16 @@ namespace NetworkMonitor.Processor.Services
                         processorObj.RabbitPort = _netConfig.LocalSystemUrl.RabbitPort;
                         await _rabbitRepo.PublishAsync<ProcessorObj>("genAuthKey", processorObj);
 
+                        // Token receipt is not sufficient; wait for processorAuthKey handling to complete.
+                        var authCompletionResult = await WaitForAuthCompletionAsync(cancellationToken);
+                        if (!authCompletionResult.Success)
+                        {
+                            result.Success = false;
+                            result.Message += authCompletionResult.Message;
+                            _logger.LogWarning(result.Message);
+                            return result;
+                        }
+
 
                         result.Success = true;
                         result.Message += " Success : Token received and processed. ";
@@ -478,6 +489,48 @@ namespace NetworkMonitor.Processor.Services
             result.Message = " Authorization cancelled .";
             result.Success = false;
             return result;
+        }
+
+        private async Task<ResultObj> WaitForAuthCompletionAsync(CancellationToken cancellationToken)
+        {
+            var waitResult = new ResultObj
+            {
+                Success = false,
+                Message = " Authorization did not complete because no processor AuthKey confirmation was received. Please ensure backend services are running and retry."
+            };
+
+            var authCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            async Task HandleAuthCompleted()
+            {
+                authCompleted.TrySetResult(true);
+                await Task.CompletedTask;
+            }
+
+            _netConfig.OnAuthCompleteAsync += HandleAuthCompleted;
+
+            try
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(AuthCompletionTimeout);
+
+                using var _ = timeoutCts.Token.Register(() => authCompleted.TrySetCanceled(timeoutCts.Token));
+
+                await authCompleted.Task.ConfigureAwait(false);
+                return new ResultObj
+                {
+                    Success = true,
+                    Message = " Success : Received processor AuthKey confirmation."
+                };
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return waitResult;
+            }
+            finally
+            {
+                _netConfig.OnAuthCompleteAsync -= HandleAuthCompleted;
+            }
         }
 
         private UserInfo? GetUserInfoFromToken(string accessToken)
