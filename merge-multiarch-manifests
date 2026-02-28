@@ -65,14 +65,15 @@ merge_one() {
 
   image_name="${image_full%:*}"
   image_tag="${image_full##*:}"
+  base_tag="$(echo "$image_tag" | sed -E 's/-(amd64|arm64)$//')"
 
   echo "Merging multi-arch manifests for: $image_name"
-  echo "  release tag: $image_tag"
+  echo "  release tag: $base_tag"
 
   docker buildx imagetools create \
-    -t "$image_name:$image_tag" \
-    "$image_name:$image_tag-amd64" \
-    "$image_name:$image_tag-arm64"
+    -t "$image_name:$base_tag" \
+    "$image_name:$base_tag-amd64" \
+    "$image_name:$base_tag-arm64"
 
   docker buildx imagetools create \
     -t "$image_name:latest" \
@@ -89,4 +90,3 @@ if [ "$DO_MODE_LIVE" -eq 1 ]; then
 fi
 
 echo "Done."
-
