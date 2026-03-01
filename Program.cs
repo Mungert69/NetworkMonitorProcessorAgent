@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using System.Collections.Generic;
 using NetworkMonitor.Security;
+using System.Globalization;
 
 namespace NetworkMonitor.Processor
 {
@@ -71,7 +72,7 @@ namespace NetworkMonitor.Processor
            // GetConfigHelper.Initialize(config, loggerFactory.CreateLogger<GetConfigHelper>());
 
             string appDataDirectory;
-            if (Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true")
+            if (string.Equals(GetConfigHelper.GetEnv("DOTNET_RUNNING_IN_CONTAINER", ""), "true", StringComparison.OrdinalIgnoreCase))
             {
                 appDataDirectory = "";
             }
@@ -84,6 +85,36 @@ namespace NetworkMonitor.Processor
             var fileRepo = new FileRepo(true, "./state");
             var protectedConfigManager = new ProtectedConfigManager(config, envStore, fileRepo, loggerFactory.CreateLogger<ProtectedConfigManager>());
             await protectedConfigManager.SynchronizeSensitiveValuesAsync(netConfig, ProtectedConfigurationParameters.All).ConfigureAwait(false);
+
+            try
+            {
+                var deviceContext = DeviceContextHelper.CaptureNetworkContext(loggerFactory.CreateLogger<Program>());
+                deviceContext.CaptureSource = "processor";
+
+                var envTown = GetConfigHelper.GetEnv("DEVICE_TOWN", "");
+                if (!string.IsNullOrWhiteSpace(envTown))
+                {
+                    deviceContext.NearestTown = envTown;
+                }
+
+                if (TryParseEnvDouble("DEVICE_LAT", out var lat) && TryParseEnvDouble("DEVICE_LON", out var lon))
+                {
+                    deviceContext.HasGps = true;
+                    deviceContext.Geo.Latitude = lat;
+                    deviceContext.Geo.Longitude = lon;
+                    deviceContext.Geo.Source = "env";
+                    await DeviceContextHelper.EnrichWithReverseGeocodeAsync(deviceContext, lat, lon, logger).ConfigureAwait(false);
+                }
+
+                netConfig.DeviceContext = deviceContext;
+                netConfig.MonitorLocation = DeviceContextHelper.BuildMonitorLocation(deviceContext, netConfig.MonitorLocation);
+                await protectedConfigManager.SaveConfigurationAsync(netConfig, ProtectedConfigurationParameters.All).ConfigureAwait(false);
+                logger.LogInformation("Persisted processor device context with monitor location {Location}", netConfig.MonitorLocation);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to initialize processor device context.");
+            }
 
 
             // Seed default state
@@ -205,6 +236,13 @@ namespace NetworkMonitor.Processor
                 await _monitorPingProcessor.OnStoppingAsync();
             };
 #endif
+        }
+
+        private static bool TryParseEnvDouble(string envName, out double value)
+        {
+            value = default;
+            var raw = GetConfigHelper.GetEnv(envName, "");
+            return double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
         }
 
     }
