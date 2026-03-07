@@ -73,5 +73,26 @@ namespace NetworkMonitorProcessor.Services.Tests
             // Document current behavior without asserting a specific default value.
             Assert.NotNull(nc.LocalSystemUrl);
         }
+
+        [Fact]
+        public void OSPlatform_Defaults_To_Linux_WhenMissing()
+        {
+            var cfg = BuildConfig();
+            var nc = new NetConnectConfig(cfg, "TestSection");
+
+            Assert.Equal("linux", nc.OSPlatform);
+        }
+
+        [Fact]
+        public void OSPlatform_Normalizes_And_UsesLinuxFallback()
+        {
+            var cfg = BuildConfig(("OSPlatform", " WINDOWS "));
+            var nc = new NetConnectConfig(cfg, "TestSection");
+
+            Assert.Equal("windows", nc.OSPlatform);
+
+            nc.OSPlatform = "   ";
+            Assert.Equal("linux", nc.OSPlatform);
+        }
     }
 }

@@ -82,6 +82,7 @@ namespace NetworkMonitor.Processor
             }
 
             var netConfig = new NetConnectConfig(config, appDataDirectory);
+            netConfig.OSPlatform = ResolveOSPlatform();
             var fileRepo = new FileRepo(true, "./state");
             var protectedConfigManager = new ProtectedConfigManager(config, envStore, fileRepo, loggerFactory.CreateLogger<ProtectedConfigManager>());
             await protectedConfigManager.SynchronizeSensitiveValuesAsync(netConfig, ProtectedConfigurationParameters.All).ConfigureAwait(false);
@@ -243,6 +244,15 @@ namespace NetworkMonitor.Processor
             value = default;
             var raw = GetConfigHelper.GetEnv(envName, "");
             return double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        }
+
+        private static string ResolveOSPlatform()
+        {
+            if (OperatingSystem.IsAndroid()) return "android";
+            if (OperatingSystem.IsWindows()) return "windows";
+            if (OperatingSystem.IsLinux()) return "linux";
+            if (OperatingSystem.IsMacOS()) return "macos";
+            return "linux";
         }
 
     }

@@ -15,6 +15,7 @@ using System.Security.Claims;
 using NetworkMonitor.Objects.Repository;
 using System.Threading;
 using Microsoft.IdentityModel.Tokens;
+using NetworkMonitor.Objects.Factory;
 
 
 namespace NetworkMonitor.Processor.Services
@@ -399,6 +400,8 @@ namespace NetworkMonitor.Processor.Services
 
 
 
+
+                        EndPointTypeFactory.ApplyPlatformCapabilityPolicy(_netConfig, _netConfig.OSPlatform, _logger);
 
                         var processorObj = new ProcessorObj();
                         processorObj.Location = userInfo.Email + "-" + appNameStr+machineName;

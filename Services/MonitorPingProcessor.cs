@@ -601,6 +601,8 @@ namespace NetworkMonitor.Processor.Services
 
             try
             {
+                EndPointTypeFactory.ApplyPlatformCapabilityPolicy(_netConfig, _netConfig.OSPlatform, _logger);
+
                 var processorObj = new ProcessorObj
                 {
                     AppID = _netConfig.AppID,
