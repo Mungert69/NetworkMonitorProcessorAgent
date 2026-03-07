@@ -1,7 +1,9 @@
 # Debian 13 (trixie) runtime only
 FROM debian:trixie-slim
 
+ARG TARGETARCH
 ENV DOTNET_RUNNING_IN_CONTAINER=true
+ENV TARGETARCH=${TARGETARCH}
 # Create fixed UID/GID runtime user
 RUN groupadd -g 1654 appuser && \
     useradd -u 1654 -g 1654 -M -s /usr/sbin/nologin appuser
@@ -19,7 +21,7 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends \
         wget curl gnupg ca-certificates \
         bash \
-        libcap2-bin gosu nmap \
+        libcap2-bin gosu nmap chromium \
         libasound2 \
         libatk1.0-0 \
         libatk-bridge2.0-0 \
