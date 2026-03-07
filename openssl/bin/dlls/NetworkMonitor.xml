@@ -174,6 +174,13 @@
              Dictionary of values for the response time thresholds that are considered to be either excellent , good or fair. there are two sets because the port zero can do more work for some endpoint types (nmap).
             </summary>
         </member>
+        <member name="M:NetworkMonitor.Objects.Factory.EndPointTypeFactory.ApplyPlatformCapabilityPolicy(NetworkMonitor.Connection.NetConnectConfig,System.String,Microsoft.Extensions.Logging.ILogger)">
+            <summary>
+            Applies platform capability restrictions to config before auth/bootstrap so unsupported
+            web-automation features are announced as disabled.
+            The caller must provide the platform key (for example: "android").
+            </summary>
+        </member>
         <member name="P:NetworkMonitor.Objects.FrontMatter.title">
             <summary>
             The title of the blog post.
@@ -409,6 +416,26 @@
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
+        <member name="P:NetworkMonitor.Objects.SourceGenerationContext.HistoryStoreOperation">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:NetworkMonitor.Objects.SourceGenerationContext.HistoryStoreRequest">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:NetworkMonitor.Objects.SourceGenerationContext.HistoryStoreResponse">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:NetworkMonitor.Objects.SourceGenerationContext.HistoryStoreResultItem">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
         <member name="P:NetworkMonitor.Objects.SourceGenerationContext.HostReportObj">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
@@ -440,6 +467,26 @@
             </summary>
         </member>
         <member name="P:NetworkMonitor.Objects.SourceGenerationContext.ManagementToken">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:NetworkMonitor.Objects.SourceGenerationContext.MemoryContextTurn">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:NetworkMonitor.Objects.SourceGenerationContext.MemoryQueryRequest">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:NetworkMonitor.Objects.SourceGenerationContext.MemoryQueryResult">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:NetworkMonitor.Objects.SourceGenerationContext.MemoryTurnWindowRequest">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
@@ -1104,12 +1151,27 @@
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
+        <member name="P:NetworkMonitor.Objects.SourceGenerationContext.ListHistoryStoreResultItem">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
         <member name="P:NetworkMonitor.Objects.SourceGenerationContext.ListIAlertable">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
         <member name="P:NetworkMonitor.Objects.SourceGenerationContext.ListJsonBlogPost">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:NetworkMonitor.Objects.SourceGenerationContext.ListMemoryContextTurn">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:NetworkMonitor.Objects.SourceGenerationContext.ListMemoryQueryResult">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
