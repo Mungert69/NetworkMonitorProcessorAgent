@@ -85,7 +85,6 @@ namespace NetworkMonitor.Processor
             netConfig.OSPlatform = ResolveOSPlatform();
             var fileRepo = new FileRepo(true, "./state");
             var protectedConfigManager = new ProtectedConfigManager(config, envStore, fileRepo, loggerFactory.CreateLogger<ProtectedConfigManager>());
-            await protectedConfigManager.SynchronizeSensitiveValuesAsync(netConfig, ProtectedConfigurationParameters.All).ConfigureAwait(false);
 
             try
             {
@@ -109,7 +108,7 @@ namespace NetworkMonitor.Processor
 
                 netConfig.DeviceContext = deviceContext;
                 netConfig.MonitorLocation = DeviceContextHelper.BuildMonitorLocation(deviceContext, netConfig.MonitorLocation);
-                await protectedConfigManager.SaveConfigurationAsync(netConfig, ProtectedConfigurationParameters.All).ConfigureAwait(false);
+                await protectedConfigManager.PersistAndSaveAsync(netConfig, ProtectedConfigurationParameters.All).ConfigureAwait(false);
                 logger.LogInformation("Persisted processor device context with monitor location {Location}", netConfig.MonitorLocation);
             }
             catch (Exception ex)

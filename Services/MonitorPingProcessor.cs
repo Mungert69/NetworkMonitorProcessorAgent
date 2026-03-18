@@ -247,9 +247,7 @@ namespace NetworkMonitor.Processor.Services
 
                 await WithConfigPersistenceLock(async () =>
                 {
-                    await _protectedConfigManager.PersistAsync(ProtectedConfigurationParameters.AuthKey, _netConfig, processorInitObj.AuthKey);
-                    await _protectedConfigManager.PersistAsync(ProtectedConfigurationParameters.RabbitPassword, _netConfig, _netConfig.RabbitPassword);
-                    await SaveNetConfigCoreAsync();
+                    await SaveNetConfigCoreAsync().ConfigureAwait(false);
                 });
 
                 await _netConfig.AuthComplete();
@@ -327,7 +325,9 @@ namespace NetworkMonitor.Processor.Services
             {
                 _netConfig.OqsProviderPath = _netConfig.OqsProviderPathReadOnly;
 
-                await _protectedConfigManager.SaveConfigurationAsync(_netConfig, _protectedParameters);
+                await _protectedConfigManager
+                    .PersistAndSaveAsync(_netConfig, _protectedParameters)
+                    .ConfigureAwait(false);
             }
             finally
             {
@@ -355,17 +355,6 @@ namespace NetworkMonitor.Processor.Services
         {
             _processorStates.IsSetup = false;
             var result = new ResultObj { Message = " Init : ", Success = true };
-
-            try
-            {
-                await _protectedConfigManager
-                    .SynchronizeSensitiveValuesAsync(_netConfig, _protectedParameters)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to synchronize sensitive configuration values before initialization.");
-            }
 
             var stateSetup = new StateSetup(_logger, _monitorPingCollection, _lock, _fileRepo);
             _removeMonitorPingInfoIDs = new List<int>();
@@ -505,9 +494,7 @@ namespace NetworkMonitor.Processor.Services
             {
                 await WithConfigPersistenceLock(async () =>
                 {
-                    await _protectedConfigManager.PersistAsync(ProtectedConfigurationParameters.AuthKey, _netConfig, _netConfig.AuthKey);
-                    await _protectedConfigManager.PersistAsync(ProtectedConfigurationParameters.RabbitPassword, _netConfig, _netConfig.RabbitPassword);
-                    await SaveNetConfigCoreAsync();
+                    await SaveNetConfigCoreAsync().ConfigureAwait(false);
                 });
                 result.Message += " Success : Saved netconfig with protected parameters . ";
             }

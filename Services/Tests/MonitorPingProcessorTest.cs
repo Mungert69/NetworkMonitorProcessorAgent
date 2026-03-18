@@ -66,7 +66,7 @@ public class MonitorPingProcessorTest
         rabbitRepoMock = new Mock<IRabbitRepo>();
         protectedConfigManagerMock = new Mock<IProtectedConfigManager>();
         protectedConfigManagerMock
-            .Setup(m => m.SynchronizeSensitiveValuesAsync(
+            .Setup(m => m.PersistAndSaveAsync(
                 It.IsAny<NetConnectConfig>(),
                 It.IsAny<IEnumerable<ProtectedParameter>>(),
                 It.IsAny<CancellationToken>()))
@@ -121,7 +121,10 @@ public class MonitorPingProcessorTest
         var initObj = new ProcessorInitObj { AuthKey = "mykey" };
 
         fileRepoMock.Setup(f => f.CheckFileExists(It.IsAny<string>(), It.IsAny<ILogger>()));
-        protectedConfigManagerMock.Setup(m => m.PersistAsync(ProtectedConfigurationParameters.AuthKey, config, "mykey", It.IsAny<CancellationToken>()))
+        protectedConfigManagerMock.Setup(m => m.PersistAndSaveAsync(
+                config,
+                It.IsAny<IEnumerable<ProtectedParameter>>(),
+                It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask)
             .Verifiable();
 
@@ -140,7 +143,7 @@ public class MonitorPingProcessorTest
         var userEvent = new ProcessorUserEventObj { IsLoggedInWebsite = true, IsHostsAdded = true };
 
         fileRepoMock.Setup(f => f.CheckFileExists(It.IsAny<string>(), It.IsAny<ILogger>()));
-        protectedConfigManagerMock.Setup(m => m.SaveConfigurationAsync(config, ProtectedConfigurationParameters.All, It.IsAny<CancellationToken>()))
+        protectedConfigManagerMock.Setup(m => m.PersistAndSaveAsync(config, ProtectedConfigurationParameters.All, It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask)
             .Verifiable();
 
