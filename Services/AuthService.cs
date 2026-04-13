@@ -366,11 +366,11 @@ namespace NetworkMonitor.Processor.Services
                     });
 
                     var httpClient = new HttpClient();
-                    var tokenResponse = await httpClient.PostAsync(_tokenEndpoint, pollingContent);
+                    var tokenResponse = await httpClient.PostAsync(_tokenEndpoint, pollingContent, cancellationToken);
 
                     if (tokenResponse.IsSuccessStatusCode)
                     {
-                        var tokenDataString = await tokenResponse.Content.ReadAsStringAsync();
+                        var tokenDataString = await tokenResponse.Content.ReadAsStringAsync(cancellationToken);
                         var tokenData = JsonUtils.GetJsonElementFromString(tokenDataString);
                         var accessToken = tokenData.GetProperty("access_token").GetString();
 
@@ -468,11 +468,11 @@ namespace NetworkMonitor.Processor.Services
                     }
                     else
                     {
-                        var errorDataString = await tokenResponse.Content.ReadAsStringAsync();
+                        var errorDataString = await tokenResponse.Content.ReadAsStringAsync(cancellationToken);
                         _logger.LogWarning($" Warning : Token not ready yet : {errorDataString}");
                     }
 
-                    await Task.Delay(_intervalSeconds * 1000);
+                    await Task.Delay(_intervalSeconds * 1000, cancellationToken);
                 }
                 catch (OperationCanceledException)
                 {

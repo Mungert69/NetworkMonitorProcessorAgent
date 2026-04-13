@@ -14,6 +14,8 @@ using System.Diagnostics;
 using System.Collections.Generic;
 using NetworkMonitor.Security;
 using System.Globalization;
+using System.Threading;
+using System.Runtime.InteropServices;
 
 namespace NetworkMonitor.Processor
 {
@@ -29,6 +31,28 @@ namespace NetworkMonitor.Processor
         static async Task Main(string[] args)
         {
             Console.WriteLine("Start");
+            using var shutdownCts = new CancellationTokenSource();
+#if !ANDROID && !WINDOWS
+            using var sigTermRegistration = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+            {
+                context.Cancel = true;
+                shutdownCts.Cancel();
+            });
+            using var sigIntRegistration = PosixSignalRegistration.Create(PosixSignal.SIGINT, context =>
+            {
+                context.Cancel = true;
+                shutdownCts.Cancel();
+            });
+#endif
+
+#if !ANDROID
+            Console.CancelKeyPress += (o, e) =>
+            {
+                e.Cancel = true;
+                shutdownCts.Cancel();
+            };
+#endif
+
             IConfiguration config;
             string stateDirAppSettings = "./state/appsettings.json";
 
@@ -129,8 +153,15 @@ namespace NetworkMonitor.Processor
 
             var processorStates = new LocalProcessorStates();
 
-            IRabbitRepo rabbitRepo = new RabbitRepo(loggerFactory.CreateLogger<RabbitRepo>(), netConfig);
-            var resultRabbitRepo = await rabbitRepo.ConnectAndSetUp();
+            IRabbitRepo? rabbitRepo = null;
+            IRabbitListener? rabbitListener = null;
+            IBrowserHost? browserHost = null;
+            var monitorPingProcessorShutdown = false;
+
+            try
+            {
+            rabbitRepo = new RabbitRepo(loggerFactory.CreateLogger<RabbitRepo>(), netConfig);
+            var resultRabbitRepo = await rabbitRepo.ConnectAndSetUp(shutdownCts.Token);
             if (!resultRabbitRepo.Success)
             {
                 logger.LogError(resultRabbitRepo.Message);
@@ -142,7 +173,7 @@ namespace NetworkMonitor.Processor
             ILaunchHelper launchHelper = new LaunchHelper();
 
             // NEW: one BrowserHost for the whole process
-            IBrowserHost browserHost = new BrowserHost(
+            browserHost = new BrowserHost(
                 launchHelper,
                 netConfig,
                 loggerFactory.CreateLogger<BrowserHost>()
@@ -187,7 +218,7 @@ namespace NetworkMonitor.Processor
                 protectedConfigManager
             );
 
-            IRabbitListener rabbitListener = new RabbitListener(
+            rabbitListener = new RabbitListener(
                 _monitorPingProcessor,
                 loggerFactory.CreateLogger<RabbitListener>(),
                 netConfig,
@@ -196,7 +227,7 @@ namespace NetworkMonitor.Processor
                 _connectProvider
             );
 
-            var resultListener = await rabbitListener.Setup();
+            var resultListener = await rabbitListener.Setup(shutdownCts.Token);
             if (!resultListener.Success)
             {
                 logger.LogError(resultListener.Message);
@@ -224,18 +255,69 @@ namespace NetworkMonitor.Processor
                 );
                 await authService.InitializeAsync();
                 await authService.SendAuthRequestAsync();
-                await authService.PollForTokenAsync();
+                await authService.PollForTokenAsync(shutdownCts.Token);
             }
 
-            await Task.Delay(-1);
-
-#if !ANDROID
-            Console.CancelKeyPress += async (o, e) =>
+            try
             {
-                Console.WriteLine("Exit");
-                await _monitorPingProcessor.OnStoppingAsync();
-            };
-#endif
+                await Task.Delay(Timeout.InfiniteTimeSpan, shutdownCts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                logger.LogInformation("Processor agent shutdown requested.");
+            }
+            }
+            finally
+            {
+                if (rabbitListener != null)
+                {
+                    try
+                    {
+                        await rabbitListener.Shutdown();
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogError(ex, "Error shutting down RabbitListener.");
+                    }
+                }
+
+                if (_monitorPingProcessor != null)
+                {
+                    try
+                    {
+                        await _monitorPingProcessor.OnStoppingAsync();
+                        monitorPingProcessorShutdown = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogError(ex, "Error shutting down MonitorPingProcessor.");
+                    }
+                }
+
+                if (rabbitRepo != null && !monitorPingProcessorShutdown)
+                {
+                    try
+                    {
+                        await rabbitRepo.Shutdown();
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogError(ex, "Error shutting down RabbitRepo.");
+                    }
+                }
+
+                if (browserHost != null)
+                {
+                    try
+                    {
+                        await browserHost.DisposeAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogError(ex, "Error disposing BrowserHost.");
+                    }
+                }
+            }
         }
 
         private static bool TryParseEnvDouble(string envName, out double value)

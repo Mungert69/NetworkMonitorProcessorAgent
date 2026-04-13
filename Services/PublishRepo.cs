@@ -70,6 +70,7 @@ namespace NetworkMonitor.Objects.Repository
                 }
             });
 
+            thread.IsBackground = true;
             thread.Priority = ThreadPriority.Lowest;
             thread.Start();
 

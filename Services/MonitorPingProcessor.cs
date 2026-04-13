@@ -137,7 +137,16 @@ namespace NetworkMonitor.Processor.Services
 
             try
             {
-                await _netConnectCollection.WaitAllTasks();
+                var waitAllTasks = _netConnectCollection.WaitAllTasks();
+                var timeoutTask = Task.Delay(TimeSpan.FromSeconds(30));
+                if (await Task.WhenAny(waitAllTasks, timeoutTask) == waitAllTasks)
+                {
+                    await waitAllTasks;
+                }
+                else
+                {
+                    _logger.LogWarning("Timed out waiting for NetConnect tasks during shutdown.");
+                }
             }
             catch (Exception e)
             {
@@ -147,7 +156,10 @@ namespace NetworkMonitor.Processor.Services
             try
             {
                 _logger.LogInformation("Shutting down RabbitRepo.");
-                _rabbitRepo?.Shutdown();
+                if (_rabbitRepo != null)
+                {
+                    await _rabbitRepo.Shutdown();
+                }
                 _logger.LogInformation(" Success : Shutdown RabbitRepo.");
             }
             catch (Exception e)

@@ -27,6 +27,7 @@ namespace NetworkMonitor.Objects.Repository
         Task<ResultObj> RefreshAuthKey(RefreshAuthKeyObj refreshAuthKeyObj);
         Task Shutdown();
         Task<ResultObj> Setup();
+        Task<ResultObj> Setup(CancellationToken cancellationToken);
     }
     public class RabbitListener : RabbitListenerBase, IRabbitListener
     {
@@ -77,8 +78,17 @@ namespace NetworkMonitor.Objects.Repository
             _systemUrl = newSystemUrl;
             await Reconnect();
         }
+        public new async Task Shutdown()
+        {
+            _pollingTimer.Stop();
+            _pollingTimer.Dispose();
+            await base.Shutdown();
+        }
+
         public void Dispose()
         {
+            _pollingTimer.Stop();
+            _pollingTimer.Dispose();
             _netConfig.OnSystemUrlChangedAsync -= HandleSystemUrlChangedAsync;
         }
         private static SystemUrl DeriveSystemUrl(NetConnectConfig netConnectConfig)
