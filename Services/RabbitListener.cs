@@ -242,368 +242,174 @@ namespace NetworkMonitor.Objects.Repository
             {
                 await Parallel.ForEachAsync(_rabbitMQObjs, async (rabbitMQObj, cancellationToken) =>
                 {
-
-                    if (rabbitMQObj.ConnectChannel != null)
+                    if (rabbitMQObj.ConnectChannel == null)
                     {
+                        return;
+                    }
 
-                        rabbitMQObj.Consumer = new AsyncEventingBasicConsumer(rabbitMQObj.ConnectChannel);
-                        await rabbitMQObj.ConnectChannel.BasicConsumeAsync(
-                                queue: rabbitMQObj.QueueName,
-                                autoAck: false,
-                                consumer: rabbitMQObj.Consumer
-                            );
+                    rabbitMQObj.Consumer = new AsyncEventingBasicConsumer(rabbitMQObj.ConnectChannel);
+                    await rabbitMQObj.ConnectChannel.BasicConsumeAsync(
+                        queue: rabbitMQObj.QueueName,
+                        autoAck: false,
+                        consumer: rabbitMQObj.Consumer);
 
-                        switch (rabbitMQObj.FuncName)
-                        {
-                            case "processorConnect":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
-                                    {
-                                        try
-                                        {
-                                            result = Connect(ConvertToObject<ProcessorConnectObj>(model, ea));
-                                            await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                        }
-                                        catch (Exception ex)
-                                        {
-                                            _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorConnect " + ex.Message);
-                                        }
-                                    };
-                                break;
-                            case "removePingInfos":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                    switch (rabbitMQObj.FuncName)
+                    {
+                        case "processorConnect":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorConnect", (model, ea) =>
                             {
-                                try
-                                {
-                                    result = RemovePingInfos(ConvertToObject<ProcessorDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.removePingInfos " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "processorInit":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                result = Connect(ConvertToObject<ProcessorConnectObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "removePingInfos":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "removePingInfos", (model, ea) =>
                             {
-                                try
-                                {
-                                    result = await Init(ConvertToObject<ProcessorInitObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorInit " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "processorAlertFlag":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                result = RemovePingInfos(ConvertToObject<ProcessorDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "processorInit":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorInit", async (model, ea) =>
                             {
-                                try
-                                {
-                                    result = AlertFlag(ConvertToList<List<int>>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorAlertFlag " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "processorAlertSent":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                result = await Init(ConvertToObject<ProcessorInitObj>(model, ea));
+                            });
+                            break;
+                        case "processorAlertFlag":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorAlertFlag", (model, ea) =>
                             {
-                                try
-                                {
-                                    result = AlertSent(ConvertToList<List<int>>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorAlertSent " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "processorQueueDic":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                result = AlertFlag(ConvertToList<List<int>>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "processorAlertSent":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorAlertSent", (model, ea) =>
                             {
-                                try
-                                {
-                                    result = QueueDic(ConvertToObject<ProcessorQueueDicObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorQueueDic " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "processorResetAlerts":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                result = AlertSent(ConvertToList<List<int>>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "processorQueueDic":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorQueueDic", (model, ea) =>
                             {
-                                try
-                                {
-                                    result = await ResetAlerts(ConvertToList<List<int>>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorResetAlerts " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "processorWakeUp":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                result = QueueDic(ConvertToObject<ProcessorQueueDicObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "processorResetAlerts":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorResetAlerts", async (model, ea) =>
                             {
-                                try
-                                {
-                                    result = await WakeUp();
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorWakeUp " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "processorAuthKey":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                result = await ResetAlerts(ConvertToList<List<int>>(model, ea));
+                            });
+                            break;
+                        case "processorWakeUp":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorWakeUp", async (_, _) =>
                             {
-                                try
-                                {
-                                    result = await SetAuthKey(ConvertToObject<ProcessorInitObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorAuthKey " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "processorUserEvent":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                result = await WakeUp();
+                            });
+                            break;
+                        case "processorAuthKey":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorAuthKey", async (model, ea) =>
                             {
-                                try
-                                {
-                                    result = await ProcessorUserEvent(ConvertToObject<ProcessorUserEventObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorUserEvent " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "refreshAuthKey":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                result = await SetAuthKey(ConvertToObject<ProcessorInitObj>(model, ea));
+                            });
+                            break;
+                        case "processorUserEvent":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorUserEvent", async (model, ea) =>
                             {
-                                try
-                                {
-                                    result = await RefreshAuthKey(ConvertToObject<RefreshAuthKeyObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.refreshAuthKey " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "processorScan":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                result = await ProcessorUserEvent(ConvertToObject<ProcessorUserEventObj>(model, ea));
+                            });
+                            break;
+                        case "refreshAuthKey":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "refreshAuthKey", async (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = ProcessorScan(ConvertToObject<ProcessorScanDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorScan " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "processorCommand":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                result = await RefreshAuthKey(ConvertToObject<RefreshAuthKeyObj>(model, ea));
+                            });
+                            break;
+                        case "processorScan":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorScan", (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = ProcessorCommand(ConvertToObject<ProcessorScanDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.processorCommand " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "cancelCommand":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                _ = ProcessorScan(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "processorCommand":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorCommand", (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = CancelCommand(ConvertToObject<ProcessorScanDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.cancelCommand " + ex.Message);
-                                }
-                            };
-                                break;
-
-                            case "getCmdProcessorHelp":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                _ = ProcessorCommand(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "cancelCommand":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "cancelCommand", (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = GetCommandHelp(ConvertToObject<ProcessorScanDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.getCmdProcessorHelp " + ex.Message);
-                                }
-                            };
-                                break;
-
-                            case "getCmdProcessorSource":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                _ = CancelCommand(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "getCmdProcessorHelp":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "getCmdProcessorHelp", (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = GetCommandSource(ConvertToObject<ProcessorScanDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.getCmdProcessorSource " + ex.Message);
-                                }
-                            };
-                                break;
-
-                            case "addCmdProcessor":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                _ = GetCommandHelp(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "getCmdProcessorSource":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "getCmdProcessorSource", (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = AddCmdProcessor(ConvertToObject<ProcessorScanDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.addCmdProcessor " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "deleteCmdProcessor":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                _ = GetCommandSource(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "addCmdProcessor":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "addCmdProcessor", (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = DeleteCmdProcessor(ConvertToObject<ProcessorScanDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.deleteCmdProcessor " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "getCmdProcessorList":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                _ = AddCmdProcessor(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "deleteCmdProcessor":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "deleteCmdProcessor", (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = GetCommandList(ConvertToObject<ProcessorScanDataObj>(model, ea)); ;
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.getCmdProcessorList " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "addConnect":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                _ = DeleteCmdProcessor(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "getCmdProcessorList":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "getCmdProcessorList", (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = AddConnect(ConvertToObject<ProcessorScanDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.addConnect " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "deleteConnect":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                _ = GetCommandList(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "addConnect":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "addConnect", (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = DeleteConnect(ConvertToObject<ProcessorScanDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.deleteConnect " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "getConnectList":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                _ = AddConnect(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "deleteConnect":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "deleteConnect", (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = GetConnectList(ConvertToObject<ProcessorScanDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.getConnectList " + ex.Message);
-                                }
-                            };
-                                break;
-                            case "getConnectSource":
-                                await rabbitMQObj.ConnectChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false);
-                                rabbitMQObj.Consumer.ReceivedAsync += async (model, ea) =>
+                                _ = DeleteConnect(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "getConnectList":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "getConnectList", (model, ea) =>
                             {
-                                try
-                                {
-                                    _ = GetConnectSource(ConvertToObject<ProcessorScanDataObj>(model, ea));
-                                    await rabbitMQObj.ConnectChannel.BasicAckAsync(ea.DeliveryTag, false);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(" Error : RabbitListener.DeclareConsumers.getConnectSource " + ex.Message);
-                                }
-                            };
-                                break;
-                        }
+                                _ = GetConnectList(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
+                        case "getConnectSource":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "getConnectSource", (model, ea) =>
+                            {
+                                _ = GetConnectSource(ConvertToObject<ProcessorScanDataObj>(model, ea));
+                                return Task.CompletedTask;
+                            });
+                            break;
                     }
                 });
                 result.Success = true;
