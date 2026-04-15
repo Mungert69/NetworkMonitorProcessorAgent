@@ -4,6 +4,7 @@ FROM debian:trixie-slim
 ARG TARGETARCH
 ENV DOTNET_RUNNING_IN_CONTAINER=true
 ENV TARGETARCH=${TARGETARCH}
+
 # Create fixed UID/GID runtime user
 RUN groupadd -g 1654 appuser && \
     useradd -u 1654 -g 1654 -M -s /usr/sbin/nologin appuser
@@ -11,9 +12,10 @@ RUN mkdir -p /home/appuser && chown -R appuser:appuser /home/appuser
 ENV HOME=/home/appuser
 
 # ---- Parameters (overridable at build) ----
-# Keep aligned with original working flow: install runtime from Microsoft Debian repo.
-ARG DOTNET_DEBIAN_FEED=13
-ARG DOTNET_PACKAGE=aspnetcore-runtime-10.0
+# Use official dotnet-install script to get latest runtime in the 10.0 channel.
+ARG DOTNET_CHANNEL=10.0
+ENV DOTNET_ROOT=/usr/share/dotnet
+ENV PATH="${DOTNET_ROOT}:${PATH}"
 
 # OS deps: .NET runtime + Chromium/Puppeteer shared libs + xvfb + xauth + bash
 RUN set -eux; \
@@ -26,7 +28,6 @@ RUN set -eux; \
         libatk1.0-0 \
         libatk-bridge2.0-0 \
         libc6 \
-        # Required by .NET globalization (CultureInfo)
         libicu76 \
         libcairo2 \
         libcups2 \
@@ -67,14 +68,25 @@ RUN set -eux; \
     ; \
     rm -rf /var/lib/apt/lists/*
 
-# Install ASP.NET runtime via Microsoft Debian feed (as in original).
+# Install latest ASP.NET Core runtime from the chosen channel using official script
 RUN set -eux; \
-    wget "https://packages.microsoft.com/config/debian/${DOTNET_DEBIAN_FEED}/packages-microsoft-prod.deb" -O /tmp/packages-microsoft-prod.deb; \
-    dpkg -i /tmp/packages-microsoft-prod.deb; \
-    rm -f /tmp/packages-microsoft-prod.deb; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends "${DOTNET_PACKAGE}"; \
-    rm -rf /var/lib/apt/lists/*
+    case "${TARGETARCH}" in \
+      amd64) dotnet_arch="x64" ;; \
+      arm64) dotnet_arch="arm64" ;; \
+      arm)   dotnet_arch="arm" ;; \
+      *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p "${DOTNET_ROOT}"; \
+    curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh; \
+    chmod +x /tmp/dotnet-install.sh; \
+    /tmp/dotnet-install.sh \
+      --install-dir "${DOTNET_ROOT}" \
+      --runtime aspnetcore \
+      --channel "${DOTNET_CHANNEL}" \
+      --architecture "${dotnet_arch}"; \
+    rm -f /tmp/dotnet-install.sh; \
+    dotnet --info; \
+    dotnet --list-runtimes
 
 WORKDIR /app
 COPY docker-context/publish/ ./
@@ -84,7 +96,7 @@ RUN mkdir -p /app/openssl/bin && \
     ln -sf /usr/bin/nmap /app/openssl/bin/nmap && \
     ln -sf /usr/share/nmap/nse_main.lua /app/openssl/bin/nse_main.lua && \
     ln -s /usr/share/nmap/scripts /app/openssl/bin/scripts && \
-    ln -s /usr/share/nmap/nselib  /app/openssl/bin/nselib
+    ln -s /usr/share/nmap/nselib /app/openssl/bin/nselib
 
 # Ensure entrypoint is executable
 RUN if [ -f /app/entrypoint.sh ]; then \
