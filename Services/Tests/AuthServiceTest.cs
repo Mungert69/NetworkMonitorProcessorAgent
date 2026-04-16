@@ -34,8 +34,6 @@ public class AuthServiceTest
 
         // Simulate a user info with minimum fields
         var userInfo = new UserInfo { UserID = "u1", Email = "e@x", Name = "n" };
-        string machineName = "m1";
-
         // Prepare HttpClient to return a successful token payload
         var handlerMock = new Mock<HttpMessageHandler>();
         handlerMock.Protected()
