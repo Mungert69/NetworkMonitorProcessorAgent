@@ -2256,11 +2256,13 @@
             <param name="jsonFilePath">The path to the JSON file containing algorithm information.</param>
             <returns>A dictionary mapping algorithm names to their details.</returns>
         </member>
-        <member name="M:NetworkMonitor.Connection.ConnectHelper.GetAlgorithmInfoList(NetworkMonitor.Connection.NetConnectConfig)">
+        <member name="M:NetworkMonitor.Connection.ConnectHelper.GetAlgorithmInfoList(NetworkMonitor.Connection.NetConnectConfig,Microsoft.Extensions.Logging.ILogger)">
             <summary>
-            Loads algorithm information from a CSV file and enables algorithms based on a curves file.
+            Loads algorithm information from a CSV file and enables algorithms based on runtime supported groups,
+            with fallback to the curves file.
             </summary>
-            <param name="netConfig">The network configuration containing the paths to the CSV and curves files.</param>
+            <param name="netConfig">The network configuration containing the paths to provider assets and command binaries.</param>
+            <param name="logger">Optional logger used by platform runners.</param>
             <returns>A list of AlgorithmInfo objects with enabled/disabled status.</returns>
         </member>
         <member name="M:NetworkMonitor.Connection.ConnectHelper.GetCertificateOidAllowList(NetworkMonitor.Connection.NetConnectConfig)">
