@@ -303,20 +303,16 @@ namespace NetworkMonitor.Processor.Services
             var result = new ResultObj();
             try
             {
-                if (_removePingInfos == null || _removePingInfos.Count() == 0 || _monitorPingInfos == null || _monitorPingInfos.Count() == 0)
+                // Response-driven cleanup: remove only ping events acknowledged by the data service.
+                if (_removePingInfos == null || _removePingInfos.Count() == 0)
                 {
-                    result.Success = false;
+                    result.Success = true;
                     result.Message = " No PingInfos removed. ";
                     return result;
                 }
-                //foreach (var f in MonitorPingInfos.ToList())
-                //{
-                var resultPingInfos = RemovePingInfosFromPingInfos();
-                // if (r != null && PingInfos.TryTake(out r)) count++;
-                // else failCount++;
 
+                var resultPingInfos = RemovePingInfosFromPingInfos();
                 var resultRemovePingInfos = ClearRemovePingInfos();
-                //}
                 result.Success = resultPingInfos.Success && resultRemovePingInfos.Success;
                 result.Message = resultPingInfos.Message + " " + resultRemovePingInfos.Message;
             }
