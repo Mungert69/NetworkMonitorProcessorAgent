@@ -152,6 +152,23 @@ public class MonitorPingCollectionTest
     }
 
     [Fact]
+    public async Task RemovePublishedPingInfos_RemovesWhenMonitorPingInfosEmpty()
+    {
+        var collection = CreateCollection(out _);
+        collection.PingInfos.TryAdd(1, new PingInfo());
+        collection.PingInfos.TryAdd(2, new PingInfo());
+        collection.RemovePingInfos.TryAdd(1, new RemovePingInfo());
+        var sem = new SemaphoreSlim(1);
+
+        var result = await collection.RemovePublishedPingInfos(sem);
+
+        Assert.True(result.Success);
+        Assert.False(collection.PingInfos.ContainsKey(1));
+        Assert.True(collection.PingInfos.ContainsKey(2));
+        Assert.Empty(collection.RemovePingInfos);
+    }
+
+    [Fact]
     public async Task MonitorPingInfoFactory_AddsAndUpdatesMonitorPingInfos()
     {
         var collection = CreateCollection(out var loggerMock);

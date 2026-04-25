@@ -4,7 +4,6 @@ using System.Linq;
 using NetworkMonitor.Objects.ServiceMessage;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
-using System.Threading;
 using System.Threading.Tasks;
 using NetworkMonitor.Utils;
 namespace NetworkMonitor.Objects.Repository
@@ -55,26 +54,23 @@ namespace NetworkMonitor.Objects.Repository
 
         public static Task MonitorPingInfosLowPriorityThread(ILogger logger, IRabbitRepo rabbitRepo, List<MonitorPingInfo> monitorPingInfos, List<int> removeMonitorPingInfoIDs, List<RemovePingInfo> removePingInfos, List<SwapMonitorPingInfo> swapMonitorPingInfos, List<PingInfo> pingInfos, string appID, uint piIDKey, bool saveState, IFileRepo fileRepo, string authKey)
         {
-            var tcs = new TaskCompletionSource<bool>();
-
-            Thread thread = new Thread(async () =>
+            // Keep this API for callers, but avoid creating a dedicated OS thread per publish.
+            return Task.Run(async () =>
             {
-                try
-                {
-                    await PublishRepo.MonitorPingInfos(logger, rabbitRepo, monitorPingInfos, removeMonitorPingInfoIDs, removePingInfos, swapMonitorPingInfos, pingInfos, appID, piIDKey, saveState, fileRepo, authKey);
-                    tcs.SetResult(true);
-                }
-                catch (Exception ex)
-                {
-                    tcs.SetException(ex);
-                }
+                await PublishRepo.MonitorPingInfos(
+                    logger,
+                    rabbitRepo,
+                    monitorPingInfos,
+                    removeMonitorPingInfoIDs,
+                    removePingInfos,
+                    swapMonitorPingInfos,
+                    pingInfos,
+                    appID,
+                    piIDKey,
+                    saveState,
+                    fileRepo,
+                    authKey);
             });
-
-            thread.IsBackground = true;
-            thread.Priority = ThreadPriority.Lowest;
-            thread.Start();
-
-            return tcs.Task;
         }
 
         public static async Task<ResultObj> MonitorPingInfos(ILogger logger, IRabbitRepo rabbitRepo, List<MonitorPingInfo> monitorPingInfos, List<int> removeMonitorPingInfoIDs, List<RemovePingInfo> removePingInfos, List<SwapMonitorPingInfo> swapMonitorPingInfos, List<PingInfo> pingInfos, string appID, uint piIDKey, bool saveState, IFileRepo fileRepo, string authKey)
