@@ -12,6 +12,7 @@ using NetworkMonitor.Objects.Factory;
 using System.Threading.Tasks;
 using System.Threading;
 using System.Diagnostics;
+using System.IO;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using NetworkMonitor.Security;
@@ -38,6 +39,8 @@ namespace NetworkMonitor.Processor.Services
         private readonly IReadOnlyList<ProtectedParameter> _protectedParameters;
         private DateTime _nextLegacyAuthRefreshAttemptUtc = DateTime.MinValue;
         private static readonly TimeSpan LegacyAuthRefreshCooldown = TimeSpan.FromHours(6);
+        private static readonly TimeSpan MemoryTelemetryInterval = TimeSpan.FromMinutes(1);
+        private static long _nextMemoryTelemetryUtcTicks = DateTime.MinValue.Ticks;
 
         public string AppID => _netConfig.AppID;
 
@@ -631,6 +634,92 @@ namespace NetworkMonitor.Processor.Services
             return result;
         }
 
+        private void LogMemoryTelemetryFromProcessorLoop()
+        {
+            var nowTicks = DateTime.UtcNow.Ticks;
+            var scheduledTicks = Volatile.Read(ref _nextMemoryTelemetryUtcTicks);
+            if (nowTicks < scheduledTicks)
+            {
+                return;
+            }
+
+            var nextTicks = nowTicks + MemoryTelemetryInterval.Ticks;
+            if (Interlocked.CompareExchange(ref _nextMemoryTelemetryUtcTicks, nextTicks, scheduledTicks) != scheduledTicks)
+            {
+                return;
+            }
+
+            try
+            {
+                var process = Process.GetCurrentProcess();
+                var managedBytes = GC.GetTotalMemory(forceFullCollection: false);
+                var workingSetBytes = process.WorkingSet64;
+                var vmRssBytes = TryReadProcStatusBytes("VmRSS");
+                var vmDataBytes = TryReadProcStatusBytes("VmData");
+                var threadCount = process.Threads.Count;
+                ThreadPool.GetAvailableThreads(out var availableWorkers, out var availableIo);
+                ThreadPool.GetMaxThreads(out var maxWorkers, out var maxIo);
+                var usedThreadPoolThreads = (maxWorkers - availableWorkers) + (maxIo - availableIo);
+                var maxThreadPoolThreads = maxWorkers + maxIo;
+
+                _logger.LogInformation(
+                    "MEMORY TELEMETRY: managed={ManagedMB:F1}MB workingSet={WorkingSetMB:F1}MB vmRss={VmRssMB:F1}MB vmData={VmDataMB:F1}MB threads={Threads} threadPool={ThreadPoolUsed}/{ThreadPoolMax}",
+                    ToMB(managedBytes),
+                    ToMB(workingSetBytes),
+                    ToMB(vmRssBytes),
+                    ToMB(vmDataBytes),
+                    threadCount,
+                    usedThreadPoolThreads,
+                    maxThreadPoolThreads);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug("MEMORY TELEMETRY: sampling failed: {Error}", ex.Message);
+            }
+        }
+
+        private static long TryReadProcStatusBytes(string key)
+        {
+            try
+            {
+                const string procStatusPath = "/proc/self/status";
+                if (!File.Exists(procStatusPath))
+                {
+                    return 0;
+                }
+
+                foreach (var line in File.ReadLines(procStatusPath))
+                {
+                    if (!line.StartsWith(key, StringComparison.Ordinal) || line.Length <= key.Length || line[key.Length] != ':')
+                    {
+                        continue;
+                    }
+
+                    var valueSpan = line.AsSpan(key.Length + 1).Trim();
+                    var i = 0;
+                    while (i < valueSpan.Length && char.IsDigit(valueSpan[i]))
+                    {
+                        i++;
+                    }
+
+                    if (i == 0 || !long.TryParse(valueSpan[..i], out var valueKb))
+                    {
+                        return 0;
+                    }
+
+                    return valueKb * 1024;
+                }
+            }
+            catch
+            {
+                // Ignore telemetry parsing errors.
+            }
+
+            return 0;
+        }
+
+        private static double ToMB(long bytes) => bytes / (1024d * 1024d);
+
         public async Task<ResultObj> Connect(ProcessorConnectObj connectObj)
         {
             var result = new ResultObj();
@@ -650,6 +739,7 @@ namespace NetworkMonitor.Processor.Services
 
             var timerInner = new Stopwatch();
             timerInner.Start();
+            LogMemoryTelemetryFromProcessorLoop();
 
             _logger.LogDebug(" ProcessorConnectObj : {Json}", JsonUtils.WriteJsonObjectToString(connectObj));
             await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, false);

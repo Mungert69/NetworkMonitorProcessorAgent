@@ -39,6 +39,7 @@ namespace NetworkMonitor.Objects.Repository
         private NetConnectConfig _netConfig;
         private System.Timers.Timer _pollingTimer;
         private TimeSpan _pollingInterval = TimeSpan.FromMinutes(1);
+        private int _isPolling;
 
 
         public RabbitListener(IMonitorPingProcessor monitorPingProcessor, ILogger logger, NetConnectConfig netConnectConfig, LocalProcessorStates localProcessorStates, ICmdProcessorProvider cmdProcessorProvider, IConnectProvider connectProvider) : base(logger, DeriveSystemUrl(netConnectConfig), localProcessorStates as IRabbitListenerState)
@@ -52,14 +53,25 @@ namespace NetworkMonitor.Objects.Repository
             //Setup();
             // Set up the polling timer
             _pollingTimer = new System.Timers.Timer(_pollingInterval.TotalMilliseconds);
-            _pollingTimer.Elapsed += async (sender, e) => await PollingTick();
+            _pollingTimer.Elapsed += OnPollingTimerElapsed;
             _pollingTimer.AutoReset = true;
             _pollingTimer.Start();
         }
 
 
+        private void OnPollingTimerElapsed(object? sender, System.Timers.ElapsedEventArgs e)
+        {
+            _ = PollingTick();
+        }
+
         private async Task PollingTick()
         {
+            if (Interlocked.Exchange(ref _isPolling, 1) == 1)
+            {
+                _logger.LogDebug("PollingTick is already running; skipping overlapping tick.");
+                return;
+            }
+
             try
             {
                 var processorConnectObj = new ProcessorConnectObj
@@ -71,6 +83,10 @@ namespace NetworkMonitor.Objects.Repository
             catch (Exception ex)
             {
                 _logger.LogError($"Error in PollingTick: {ex.Message}", ex);
+            }
+            finally
+            {
+                Volatile.Write(ref _isPolling, 0);
             }
         }
 
