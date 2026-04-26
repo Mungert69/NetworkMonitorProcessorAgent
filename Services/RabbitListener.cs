@@ -28,7 +28,7 @@ namespace NetworkMonitor.Objects.Repository
         Task Shutdown();
         Task<ResultObj> Setup();
         Task<ResultObj> Setup(CancellationToken cancellationToken);
-        }
+    }
     public class RabbitListener : RabbitListenerBase, IRabbitListener
     {
         //private string _appID;
