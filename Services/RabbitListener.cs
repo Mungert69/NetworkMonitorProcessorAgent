@@ -28,8 +28,7 @@ namespace NetworkMonitor.Objects.Repository
         Task Shutdown();
         Task<ResultObj> Setup();
         Task<ResultObj> Setup(CancellationToken cancellationToken);
-        Task<ResultObj> Setup(CancellationToken cancellationToken, int? maxRetriesOverride);
-    }
+        }
     public class RabbitListener : RabbitListenerBase, IRabbitListener
     {
         //private string _appID;
