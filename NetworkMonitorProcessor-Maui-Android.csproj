@@ -34,5 +34,16 @@
     <None Remove="docker-context/**" />
     <MauiAsset Remove="docker-context/**" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="Tests/**" />
+    <Compile Remove="Services/Tests/**" />
+    <Content Remove="Tests/**" />
+    <Content Remove="Services/Tests/**" />
+    <None Remove="Tests/**" />
+    <None Remove="Services/Tests/**" />
+    <MauiAsset Remove="Tests/**" />
+    <MauiAsset Remove="Services/Tests/**" />
+  </ItemGroup>
    
 </Project>
