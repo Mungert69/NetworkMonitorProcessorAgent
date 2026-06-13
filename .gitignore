@@ -358,6 +358,6 @@ appsetting.json
 .env
 
 # Build outputs
-openssl*/bin/dlls/NetworkMonitor.dll
-openssl*/bin/dlls/NetworkMonitor.xml
-openssl*/bin/dlls/NetworkMonitor.deps.json
+openssl*/bin/dlls/
+openssl*/bin/dlls/
+openssl*/bin/dlls/
