@@ -4,7 +4,11 @@
     "includedFrameworks": [
       {
         "name": "Microsoft.NETCore.App",
+<<<<<<< HEAD
         "version": "10.0.7"
+=======
+        "version": "10.0.9"
+>>>>>>> c5a51bbe6b7b38dc0a476a8bacbb7c7577596a34
       }
     ],
     "configProperties": {
