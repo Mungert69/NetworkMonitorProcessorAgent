@@ -107,7 +107,7 @@ namespace NetworkMonitor.Processor
 
             var netConfig = new NetConnectConfig(config, appDataDirectory);
             netConfig.OSPlatform = ResolveOSPlatform();
-            var fileRepo = new FileRepo(true, "./state");
+            var fileRepo = new FileRepo(true, "./state/networkmonitorprocessoragent");
             var protectedConfigManager = new ProtectedConfigManager(config, envStore, fileRepo, loggerFactory.CreateLogger<ProtectedConfigManager>());
 
             try
