@@ -396,6 +396,7 @@ namespace NetworkMonitor.Processor.Services
             monitorPingInfo.Args = monIP.Args;
             monitorPingInfo.AddUserEmail = monIP.AddUserEmail;
             monitorPingInfo.IsEmailVerified = monIP.IsEmailVerified;
+            monitorPingInfo.SkipCycles = monIP.SkipCycles;
             //monitorPingInfo.MonitorStatus.MonitorPingInfo = null;
             //monitorPingInfo.MonitorStatus.MonitorPingInfoID = 0;
             if (monIP.Timeout == 0)

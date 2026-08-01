@@ -200,7 +200,7 @@ public class MonitorPingCollectionTest
     public void FillPingInfo_FillsAllFields()
     {
         var collection = CreateCollection(out _);
-        var monIP = new MonitorIP { ID = 1, Address = "a", EndPointType = "icmp", Enabled = true, Port = 80, Timeout = 1000, UserID = "u", Username = "user", Password = "pw", AddUserEmail = "e", IsEmailVerified = true };
+        var monIP = new MonitorIP { ID = 1, Address = "a", EndPointType = "icmp", Enabled = true, Port = 80, Timeout = 1000, SkipCycles = 3, UserID = "u", Username = "user", Password = "pw", AddUserEmail = "e", IsEmailVerified = true };
         var mpi = new MonitorPingInfo();
         collection.FillPingInfo(mpi, monIP);
         Assert.Equal(1, mpi.MonitorIPID);
@@ -209,6 +209,7 @@ public class MonitorPingCollectionTest
         Assert.True(mpi.Enabled);
         Assert.Equal(80, mpi.Port);
         Assert.Equal(1000, mpi.Timeout);
+        Assert.Equal(3, mpi.SkipCycles);
         Assert.Equal("u", mpi.UserID);
         Assert.Equal("user", mpi.Username);
         Assert.Equal("pw", mpi.Password);
