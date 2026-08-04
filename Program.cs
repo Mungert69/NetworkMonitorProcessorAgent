@@ -54,7 +54,8 @@ namespace NetworkMonitor.Processor
 #endif
 
             IConfiguration config;
-            string stateDirAppSettings = "./state/appsettings.json";
+            var stateDirectory = "./state";
+            var stateDirAppSettings = Path.Combine(stateDirectory, "appsettings.json");
 
             if (File.Exists(stateDirAppSettings))
             {
@@ -88,7 +89,7 @@ namespace NetworkMonitor.Processor
             var envPath = config["EnvPath"];
             if (string.IsNullOrWhiteSpace(envPath))
             {
-                envPath = Path.Combine("./state", ".env");
+                envPath = Path.Combine(stateDirectory, ".env");
             }
 
             var envStore = new EnvFileStore(envPath, loggerFactory.CreateLogger<EnvFileStore>());
@@ -107,7 +108,7 @@ namespace NetworkMonitor.Processor
 
             var netConfig = new NetConnectConfig(config, appDataDirectory);
             netConfig.OSPlatform = ResolveOSPlatform();
-            var fileRepo = new FileRepo(true, "./state");
+            var fileRepo = new FileRepo(true, stateDirectory);
             var protectedConfigManager = new ProtectedConfigManager(config, envStore, fileRepo, loggerFactory.CreateLogger<ProtectedConfigManager>());
 
             try
