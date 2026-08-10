@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Configuration;
 using Moq;
 using NetworkMonitor.Connection;
 using NetworkMonitor.Objects.Repository;
@@ -7,6 +8,7 @@ using Xunit;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using NetworkMonitor.Objects;
+using NetworkMonitor.Objects.Repository.Helpers;
 
 namespace NetworkMonitorProcessor.Services.Tests
 {
@@ -25,6 +27,26 @@ namespace NetworkMonitorProcessor.Services.Tests
 
     public class RabbitListenerSetupTest
     {
+        private sealed class InspectableRabbitListener : RabbitListener
+        {
+            public InspectableRabbitListener(
+                IMonitorPingProcessor monitorPingProcessor,
+                ILogger logger,
+                NetConnectConfig netConnectConfig,
+                LocalProcessorStates localProcessorStates,
+                ICmdProcessorProvider cmdProcessorProvider,
+                IConnectProvider connectProvider)
+                : base(monitorPingProcessor, logger, netConnectConfig, localProcessorStates, cmdProcessorProvider, connectProvider)
+            {
+            }
+
+            public IReadOnlyList<RabbitMQObj> InitializeRabbitMQObjs()
+            {
+                base.InitRabbitMQObjs();
+                return _rabbitMQObjs;
+            }
+        }
+
         [Fact]
         public async Task RabbitListener_Constructs_With_Current_Ctor_Path()
         {
@@ -43,6 +65,64 @@ namespace NetworkMonitorProcessor.Services.Tests
             // We don't call Setup() to avoid needing a live RabbitMQ.
             // Construction should succeed under current wiring.
             Assert.NotNull(listener);
+        }
+
+        [Fact]
+        public void RabbitListener_DoesNotCreateConsumers_ForBootstrapAppId()
+        {
+            var listener = CreateInspectableListener("usersetup");
+
+            try
+            {
+                Assert.Empty(listener.InitializeRabbitMQObjs());
+            }
+            finally
+            {
+                listener.Dispose();
+            }
+        }
+
+        [Fact]
+        public void RabbitListener_CreatesConsumers_ForConfiguredAppId()
+        {
+            var listener = CreateInspectableListener("configured-processor-id");
+
+            try
+            {
+                var rabbitMQObjs = listener.InitializeRabbitMQObjs();
+
+                Assert.Equal(23, rabbitMQObjs.Count);
+                Assert.Contains(rabbitMQObjs, obj => obj.ExchangeName == "processorAuthKeyconfigured-processor-id");
+                Assert.Contains(rabbitMQObjs, obj => obj.ExchangeName == "processorCommandconfigured-processor-id");
+            }
+            finally
+            {
+                listener.Dispose();
+            }
+        }
+
+        private static InspectableRabbitListener CreateInspectableListener(string appId)
+        {
+            var settings = new Dictionary<string, string?>
+            {
+                ["AppID"] = appId,
+                ["LocalSystemUrl:RabbitHostName"] = "localhost",
+                ["LocalSystemUrl:RabbitPort"] = "5672",
+                ["LocalSystemUrl:RabbitInstanceName"] = appId,
+                ["LocalSystemUrl:UseTls"] = "false"
+            };
+            var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                .AddInMemoryCollection(settings)
+                .Build();
+            var cfg = new NetConnectConfig(configuration, "TestSection");
+
+            return new InspectableRabbitListener(
+                new Mock<IMonitorPingProcessor>().Object,
+                new Mock<ILogger>().Object,
+                cfg,
+                new LocalProcessorStates(),
+                new Mock<ICmdProcessorProvider>().Object,
+                new DummyConnectProvider());
         }
     }
 }
