@@ -1,0 +1,197 @@
+# syntax=docker/dockerfile:1.6
+
+FROM debian:trixie-slim AS runtime-base
+
+ARG TARGETARCH
+ARG DOTNET_RUNTIME_VERSION
+ENV DOTNET_RUNNING_IN_CONTAINER=true \
+    TARGETARCH=${TARGETARCH} \
+    DOTNET_ROOT=/usr/share/dotnet \
+    PATH="/usr/share/dotnet:${PATH}" \
+    HOME=/home/appuser
+
+RUN groupadd -g 1654 appuser && \
+    useradd -u 1654 -g 1654 -M -s /usr/sbin/nologin appuser && \
+    mkdir -p /home/appuser && chown -R appuser:appuser /home/appuser
+
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      wget curl gnupg ca-certificates bash libcap2-bin gosu nmap chromium \
+      libasound2 libatk1.0-0 libatk-bridge2.0-0 libc6 libicu76 libcairo2 \
+      libcups2 libdbus-1-3 libexpat1 libfontconfig1 libgcc-s1 \
+      libgdk-pixbuf-2.0-0 libglib2.0-0 libgtk-3-0 libnspr4 libnss3 \
+      libpango-1.0-0 libpangocairo-1.0-0 libpangoft2-1.0-0 libstdc++6 \
+      libx11-6 libx11-xcb1 libxcb1 libxcomposite1 libxcursor1 libxdamage1 \
+      libxext6 libxfixes3 libxi6 libxrandr2 libxrender1 libxss1 \
+      libxkbcommon0 libxkbcommon-x11-0 libgbm1 libvulkan1 fonts-liberation \
+      xdg-utils xvfb xauth ffmpeg; \
+    rm -rf /var/lib/apt/lists/*
+
+RUN set -eux; \
+    test -n "${DOTNET_RUNTIME_VERSION}"; \
+    case "${TARGETARCH}" in \
+      amd64) dotnet_arch=x64 ;; \
+      arm64) dotnet_arch=arm64 ;; \
+      arm) dotnet_arch=arm ;; \
+      *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p "${DOTNET_ROOT}"; \
+    curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh; \
+    chmod +x /tmp/dotnet-install.sh; \
+    /tmp/dotnet-install.sh --install-dir "${DOTNET_ROOT}" --runtime aspnetcore \
+      --version "${DOTNET_RUNTIME_VERSION}" --architecture "${dotnet_arch}"; \
+    rm -f /tmp/dotnet-install.sh; \
+    dotnet --info; \
+    dotnet --list-runtimes
+
+FROM runtime-base AS metasploit-base
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN <<'BASH'
+set -eux
+apt-get update
+apt-get install -y --no-install-recommends \
+  gnupg curl wget git postgresql libpq-dev libreadline-dev libssl-dev \
+  zlib1g-dev libasound2 libatk1.0-0 libc6 libcairo2 libcups2 libdbus-1-3 \
+  libexpat1 libfontconfig1 libgcc-s1 libgdk-pixbuf-2.0-0 libglib2.0-0 \
+  libgtk-3-0 libnspr4 libnss3 libpango-1.0-0 libpangocairo-1.0-0 \
+  libstdc++6 libx11-6 libx11-xcb1 libxcb1 libxcomposite1 libxcursor1 \
+  libxdamage1 libxext6 libxfixes3 libxi6 libxrandr2 libxrender1 libxss1 \
+  libxtst6 fonts-liberation xdg-utils libvulkan1 libgdk-pixbuf-2.0-dev \
+  libgdk-pixbuf-xlib-2.0-dev libxkbcommon-x11-0 libxkbcommon0 \
+  libdbus-1-dev libxtst-dev libxcomposite-dev libxdamage-dev libxrandr-dev \
+  libxss-dev libatspi2.0-0
+
+apt-get install -y \
+  autoconf bison build-essential libyaml-dev libgmp-dev libpcap-dev \
+  libsqlite3-dev libxml2-dev libxslt1-dev libtool libffi-dev \
+  ruby ruby-dev liblzma-dev
+
+repo=/opt/metasploit-framework
+if [ -d "$repo/.git" ]; then
+  git -C "$repo" reset --hard
+  git -C "$repo" clean -fdx
+else
+  git clone --depth 1 --no-tags https://github.com/rapid7/metasploit-framework "$repo"
+fi
+git config --global --add safe.directory "$repo"
+cd "$repo"
+if [ -f Gemfile.lock ]; then
+  BUNDLER_VER="$(grep -A1 '^BUNDLED WITH$' Gemfile.lock | tail -n1 | sed -E 's/^[[:space:]]+//')" || BUNDLER_VER=""
+else
+  BUNDLER_VER=""
+fi
+if [ -n "$BUNDLER_VER" ]; then
+  gem install "bundler:${BUNDLER_VER}"
+else
+  gem install bundler
+fi
+if [ -f Gemfile.lock ] && grep -qE '^[[:space:]]*xmlrpc \(' Gemfile.lock; then
+  XMLRPC_VER="$(grep -E '^[[:space:]]*xmlrpc \(' Gemfile.lock | head -n1 | sed -E 's/.*\(([0-9.]+)\).*/\1/')" || XMLRPC_VER=""
+  [ -n "$XMLRPC_VER" ] && gem install "xmlrpc:${XMLRPC_VER}" || true
+fi
+bundle config set --local without "development test"
+JOBS="$(nproc 2>/dev/null || echo 1)"
+bundle install --jobs "$JOBS" --retry 3
+ln -s "$repo/msfconsole" /usr/local/bin/msfconsole || true
+ln -s "$repo/msfupdate" /usr/local/bin/msfupdate || true
+ln -s "$repo/msfvenom" /usr/local/bin/msfvenom || true
+ln -s "$repo/msfdb" /usr/local/bin/msfdb || true
+ln -s "$repo/msfrpc" /usr/local/bin/msfrpc || true
+ln -s "$repo/msfrpcd" /usr/local/bin/msfrpcd || true
+ln -s "$repo/msfd" /usr/local/bin/msfd || true
+mkdir -p /var/lib /var/log
+cat >/etc/cron.daily/msfupdate-if-due <<'EOF'
+#!/bin/bash
+STAMP_FILE="/var/lib/msfupdate-last-run"
+NOW=$(date +%s)
+if [ ! -f "$STAMP_FILE" ] || [ $((NOW - $(cat "$STAMP_FILE"))) -ge 864000 ]; then
+  echo "[$(date)] Running msfupdate (git pull)..." >> /var/log/msfupdate.log
+  cd /opt/metasploit-framework
+  git pull >> /var/log/msfupdate.log 2>&1
+  bundle install >> /var/log/msfupdate.log 2>&1
+  date +%s > "$STAMP_FILE"
+else
+  echo "[$(date)] Skipping msfupdate, not due yet." >> /var/log/msfupdate.log
+fi
+EOF
+chmod +x /etc/cron.daily/msfupdate-if-due
+chown -R appuser:appuser "$repo" /var/lib /var/log
+apt purge -y build-essential bison autoconf flex || true
+apt autoremove -y
+apt clean
+rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /root/.cache
+rm -rf /opt/metasploit-framework/doc /usr/share/doc /usr/share/man /usr/share/info
+BASH
+
+FROM scratch AS application-files
+COPY docker-context/publish/ /
+
+FROM runtime-base AS processor
+WORKDIR /app
+COPY --from=application-files / /app/
+RUN mkdir -p /app/openssl/bin && \
+    ln -sf /usr/bin/nmap /app/openssl/bin/nmap && \
+    ln -sf /usr/share/nmap/nse_main.lua /app/openssl/bin/nse_main.lua && \
+    ln -s /usr/share/nmap/scripts /app/openssl/bin/scripts && \
+    ln -s /usr/share/nmap/nselib /app/openssl/bin/nselib && \
+    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; chmod +x /app/entrypoint.sh; fi
+USER root
+ENTRYPOINT ["/app/entrypoint.sh"]
+
+FROM metasploit-base AS processor-msf
+WORKDIR /app
+COPY --from=application-files / /app/
+RUN mkdir -p /app/openssl/bin && \
+    ln -sf /usr/bin/nmap /app/openssl/bin/nmap && \
+    ln -sf /usr/share/nmap/nse_main.lua /app/openssl/bin/nse_main.lua && \
+    ln -s /usr/share/nmap/scripts /app/openssl/bin/scripts && \
+    ln -s /usr/share/nmap/nselib /app/openssl/bin/nselib && \
+    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; chmod +x /app/entrypoint.sh; fi
+USER root
+ENTRYPOINT ["/app/entrypoint.sh"]
+
+# Split application payload used initially by the layered development builds.
+FROM scratch AS openssl-files
+COPY docker-context/layers/openssl/ /
+
+FROM scratch AS dependency-files
+COPY docker-context/layers/dependencies/ /
+
+FROM scratch AS networkmonitor-files
+COPY docker-context/layers/networkmonitor/ /
+
+FROM scratch AS processor-files
+COPY docker-context/layers/processor/ /
+
+FROM runtime-base AS processor-split
+WORKDIR /app
+COPY --from=openssl-files / /app/
+COPY --from=dependency-files / /app/
+COPY --from=networkmonitor-files / /app/
+COPY --from=processor-files / /app/
+RUN mkdir -p /app/openssl/bin && \
+    ln -sf /usr/bin/nmap /app/openssl/bin/nmap && \
+    ln -sf /usr/share/nmap/nse_main.lua /app/openssl/bin/nse_main.lua && \
+    ln -s /usr/share/nmap/scripts /app/openssl/bin/scripts && \
+    ln -s /usr/share/nmap/nselib /app/openssl/bin/nselib && \
+    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; chmod +x /app/entrypoint.sh; fi
+USER root
+ENTRYPOINT ["/app/entrypoint.sh"]
+
+FROM metasploit-base AS processor-msf-split
+WORKDIR /app
+COPY --from=openssl-files / /app/
+COPY --from=dependency-files / /app/
+COPY --from=networkmonitor-files / /app/
+COPY --from=processor-files / /app/
+RUN mkdir -p /app/openssl/bin && \
+    ln -sf /usr/bin/nmap /app/openssl/bin/nmap && \
+    ln -sf /usr/share/nmap/nse_main.lua /app/openssl/bin/nse_main.lua && \
+    ln -s /usr/share/nmap/scripts /app/openssl/bin/scripts && \
+    ln -s /usr/share/nmap/nselib /app/openssl/bin/nselib && \
+    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; chmod +x /app/entrypoint.sh; fi
+USER root
+ENTRYPOINT ["/app/entrypoint.sh"]

@@ -1,0 +1,83 @@
+#!/bin/sh
+# Build the native development images locally without pushing or starting Compose.
+set -eu
+( set -o pipefail ) 2>/dev/null && set -o pipefail
+
+# Always show full build logs.
+export DOCKER_BUILDKIT=1
+export BUILDKIT_PROGRESS=plain
+
+LOG_DIR="../_artifacts/logs"
+mkdir -p "$LOG_DIR"
+
+PROJECT="NetworkMonitorProcessor-debian12.csproj"
+DOCKERFILE="Dockerfile.trixie"
+DOCKER_COMPOSE_FILE="$HOME/code/NetworkMonitor/docker-compose-run-processor-dev.yml"
+
+# Cleanup before tests (prevents duplicate types from stale publish).
+[ -d "./publish" ] && rm -rf ./publish
+find ./openssl/bin -type f -name '*.cs' -delete 2>/dev/null || true
+
+# Optional appsettings used by the build.
+[ -f "appsettings-dev.json" ] && cp appsettings-dev.json appsettings.json || echo "⚠ appsettings-dev.json not found (skipping copy)."
+
+# Keep image naming in sync with the development Compose configuration.
+DOCKER_IMAGE_FULL=$(grep -m1 'image:' "$DOCKER_COMPOSE_FILE" | awk '{ print $2 }')
+DOCKER_IMAGE_NAME=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f1)
+DOCKER_IMAGE_TAG=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f2)
+BASE_IMAGE_TAG=$(echo "$DOCKER_IMAGE_TAG" | sed -E 's/-(amd64|arm64)$//')
+
+HOST_UNAME_ARCH="$(uname -m)"
+case "$HOST_UNAME_ARCH" in
+  x86_64) TARGET_ARCH="amd64"; DOTNET_ARCH="x64" ;;
+  aarch64|arm64) TARGET_ARCH="arm64"; DOTNET_ARCH="arm64" ;;
+  *)
+    echo "Unsupported host architecture: $HOST_UNAME_ARCH" >&2
+    exit 1
+    ;;
+esac
+
+BASE_TAG="$DOCKER_IMAGE_NAME:$BASE_IMAGE_TAG"
+LATEST_TAG="$DOCKER_IMAGE_NAME:latest"
+echo "Building local images $BASE_TAG and $LATEST_TAG"
+
+dotnet test "$PROJECT"
+
+ARTIFACTS_DIR="../_artifacts/processor"
+PUBLISH_DIR="$ARTIFACTS_DIR/publish-$TARGET_ARCH"
+rm -rf "$PUBLISH_DIR"
+mkdir -p "$PUBLISH_DIR"
+dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --os linux --arch "$DOTNET_ARCH"
+
+STAGING_DIR="./docker-context/publish"
+rm -rf "./docker-context"
+mkdir -p "$STAGING_DIR"
+cp -a "$PUBLISH_DIR/." "$STAGING_DIR/"
+
+DOTNET_RUNTIME_VERSION=$(dotnet --info | awk '
+  /^Host:/ { found_host=1; next }
+  found_host && /^[[:space:]]*Version:/ { print $2; exit }
+')
+: "${DOTNET_RUNTIME_VERSION:?Could not determine the Host version from dotnet --info}"
+echo "Using host .NET runtime version $DOTNET_RUNTIME_VERSION"
+
+# --load imports each native-platform result into the local Docker image store.
+docker buildx build --progress=plain \
+  --platform "linux/$TARGET_ARCH" \
+  -f "$DOCKERFILE" \
+  --build-arg DOTNET_RUNTIME_VERSION="$DOTNET_RUNTIME_VERSION" \
+  -t "$BASE_TAG" \
+  --load \
+  . 2>&1 | tee "$LOG_DIR/base.$TARGET_ARCH.local-build.log"
+
+docker buildx build --progress=plain \
+  --platform "linux/$TARGET_ARCH" \
+  -f Dockerfile.msf \
+  --build-arg BASE_IMAGE="$BASE_TAG" \
+  -t "$LATEST_TAG" \
+  --load \
+  . 2>&1 | tee "$LOG_DIR/msf.$TARGET_ARCH.local-build.log"
+
+echo "Local images built successfully:"
+echo "  $BASE_TAG"
+echo "  $LATEST_TAG"

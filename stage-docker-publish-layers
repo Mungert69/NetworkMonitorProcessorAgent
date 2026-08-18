@@ -1,0 +1,53 @@
+#!/bin/sh
+# Split a dotnet publish directory into cache-friendly Docker payloads.
+set -eu
+
+if [ "$#" -ne 2 ]; then
+  echo "Usage: $0 PUBLISH_DIR LAYERS_DIR" >&2
+  exit 2
+fi
+
+PUBLISH_DIR=$1
+LAYERS_DIR=$2
+: "${PUBLISH_DIR:?Publish directory is required}"
+: "${LAYERS_DIR:?Layers directory is required}"
+[ -d "$PUBLISH_DIR" ] || { echo "Publish directory not found: $PUBLISH_DIR" >&2; exit 1; }
+
+rm -rf "$LAYERS_DIR"
+mkdir -p "$LAYERS_DIR/dependencies" "$LAYERS_DIR/openssl" \
+  "$LAYERS_DIR/networkmonitor" "$LAYERS_DIR/processor"
+cp -a "$PUBLISH_DIR/." "$LAYERS_DIR/dependencies/"
+
+# OpenSSL, nmap, and the self-contained helper bundle change least often.
+if [ -d "$LAYERS_DIR/dependencies/openssl" ]; then
+  mv "$LAYERS_DIR/dependencies/openssl" "$LAYERS_DIR/openssl/openssl"
+fi
+
+move_root_matches() {
+  source_dir=$1
+  destination_dir=$2
+  pattern=$3
+  for source_file in "$source_dir"/$pattern; do
+    [ -e "$source_file" ] || continue
+    mv "$source_file" "$destination_dir/"
+  done
+}
+
+# The Processor executable, assembly, metadata, and environment configuration.
+move_root_matches "$LAYERS_DIR/dependencies" "$LAYERS_DIR/processor" 'NetworkMonitorProcessor-debian12*'
+move_root_matches "$LAYERS_DIR/dependencies" "$LAYERS_DIR/processor" 'appsettings.json'
+
+# Outputs from the referenced NetworkMonitor project at the publish root.
+move_root_matches "$LAYERS_DIR/dependencies" "$LAYERS_DIR/networkmonitor" 'NetworkMonitor.*'
+
+# make-dlls also places NetworkMonitor outputs inside the OpenSSL helper bundle.
+OPENSSL_DLL_DIR="$LAYERS_DIR/openssl/openssl/bin/dlls"
+if [ -d "$OPENSSL_DLL_DIR" ]; then
+  NETWORKMONITOR_DLL_DIR="$LAYERS_DIR/networkmonitor/openssl/bin/dlls"
+  mkdir -p "$NETWORKMONITOR_DLL_DIR"
+  move_root_matches "$OPENSSL_DLL_DIR" "$NETWORKMONITOR_DLL_DIR" 'NetworkMonitor.*'
+fi
+
+echo "Docker publish layers staged:"
+du -sh "$LAYERS_DIR/openssl" "$LAYERS_DIR/dependencies" \
+  "$LAYERS_DIR/networkmonitor" "$LAYERS_DIR/processor"

@@ -31,6 +31,8 @@ namespace NetworkMonitor.Objects.Repository
     }
     public class RabbitListener : RabbitListenerBase, IRabbitListener
     {
+        private const string BootstrapAppId = "usersetup";
+
         //private string _appID;
         private IMonitorPingProcessor _monitorPingProcessor;
         private ICmdProcessorProvider _cmdProcessorProvider;
@@ -115,6 +117,17 @@ namespace NetworkMonitor.Objects.Repository
         protected override void InitRabbitMQObjs()
         {
             _rabbitMQObjs = new List<RabbitMQObj>();
+
+            // A fresh device-auth processor only publishes bootstrap requests. The
+            // listener is reconnected after AuthService installs its real AppID and
+            // OAuth RabbitMQ connection, so it must not consume shared setup messages.
+            if (string.Equals(_netConfig.AppID, BootstrapAppId, StringComparison.Ordinal))
+            {
+                _logger.LogInformation(
+                    "Processor is in bootstrap setup mode; inbound RabbitMQ consumers will not be created.");
+                return;
+            }
+
             _rabbitMQObjs.Add(new RabbitMQObj()
             {
                 ExchangeName = "processorConnect" + _netConfig.AppID,
