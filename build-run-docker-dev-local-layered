@@ -1,0 +1,60 @@
+#!/bin/sh
+# Build exactly the two native development images locally, without pushing or Compose.
+set -eu
+( set -o pipefail ) 2>/dev/null && set -o pipefail
+export DOCKER_BUILDKIT=1 BUILDKIT_PROGRESS=plain
+
+LOG_DIR="../_artifacts/logs"
+mkdir -p "$LOG_DIR"
+PROJECT="NetworkMonitorProcessor-debian12.csproj"
+DOCKERFILE="Dockerfile.layered"
+DOCKER_COMPOSE_FILE="$HOME/code/NetworkMonitor/docker-compose-run-processor-dev.yml"
+
+[ -d ./publish ] && rm -rf ./publish
+find ./openssl/bin -type f -name '*.cs' -delete 2>/dev/null || true
+[ -f appsettings-dev.json ] && cp appsettings-dev.json appsettings.json || echo "⚠ appsettings-dev.json not found (skipping copy)."
+
+DOCKER_IMAGE_FULL=$(grep -m1 'image:' "$DOCKER_COMPOSE_FILE" | awk '{ print $2 }')
+DOCKER_IMAGE_NAME=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f1)
+DOCKER_IMAGE_TAG=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f2)
+BASE_IMAGE_TAG=$(echo "$DOCKER_IMAGE_TAG" | sed -E 's/-(amd64|arm64)$//')
+BASE_TAG="$DOCKER_IMAGE_NAME:$BASE_IMAGE_TAG"
+LATEST_TAG="$DOCKER_IMAGE_NAME:latest"
+
+case "$(uname -m)" in
+  x86_64) TARGET_ARCH=amd64; DOTNET_ARCH=x64 ;;
+  aarch64|arm64) TARGET_ARCH=arm64; DOTNET_ARCH=arm64 ;;
+  *) echo "Unsupported host architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+echo "Building local layered images $BASE_TAG and $LATEST_TAG"
+
+dotnet test "$PROJECT"
+PUBLISH_DIR="../_artifacts/processor/publish-$TARGET_ARCH"
+rm -rf "$PUBLISH_DIR"
+mkdir -p "$PUBLISH_DIR"
+dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --os linux --arch "$DOTNET_ARCH"
+
+rm -rf ./docker-context
+mkdir -p ./docker-context
+./stage-docker-publish-layers "$PUBLISH_DIR" ./docker-context/layers
+
+DOTNET_RUNTIME_VERSION=$(dotnet --info | awk '
+  /^Host:/ { found_host=1; next }
+  found_host && /^[[:space:]]*Version:/ { print $2; exit }
+')
+: "${DOTNET_RUNTIME_VERSION:?Could not determine the Host version from dotnet --info}"
+echo "Using host .NET runtime version $DOTNET_RUNTIME_VERSION"
+
+docker buildx build --progress=plain --platform "linux/$TARGET_ARCH" \
+  --target processor-split --build-arg DOTNET_RUNTIME_VERSION="$DOTNET_RUNTIME_VERSION" \
+  -f "$DOCKERFILE" -t "$BASE_TAG" --load . \
+  2>&1 | tee "$LOG_DIR/layered-dev-local-base.$TARGET_ARCH.build.log"
+
+docker buildx build --progress=plain --platform "linux/$TARGET_ARCH" \
+  --target processor-msf-split --build-arg DOTNET_RUNTIME_VERSION="$DOTNET_RUNTIME_VERSION" \
+  -f "$DOCKERFILE" -t "$LATEST_TAG" --load . \
+  2>&1 | tee "$LOG_DIR/layered-dev-local-msf.$TARGET_ARCH.build.log"
+
+echo "Local images built successfully:"
+echo "  $BASE_TAG"
+echo "  $LATEST_TAG"

@@ -52,10 +52,9 @@ rm -rf "$PUBLISH_DIR"
 mkdir -p "$PUBLISH_DIR"
 dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --os linux --arch "$DOTNET_ARCH"
 
-STAGING_DIR="./docker-context/publish"
 rm -rf ./docker-context
-mkdir -p "$STAGING_DIR"
-cp -a "$PUBLISH_DIR/." "$STAGING_DIR/"
+mkdir -p ./docker-context
+./stage-docker-publish-layers "$PUBLISH_DIR" ./docker-context/layers
 
 DOTNET_RUNTIME_VERSION=$(dotnet --info | awk '
   /^Host:/ { found_host=1; next }
@@ -67,7 +66,7 @@ echo "Using host .NET runtime version $DOTNET_RUNTIME_VERSION"
 # The processor target skips the independent Metasploit branch entirely.
 docker buildx build --progress=plain \
   --platform "linux/$TARGET_ARCH" \
-  --target processor \
+  --target processor-split \
   --build-arg DOTNET_RUNTIME_VERSION="$DOTNET_RUNTIME_VERSION" \
   -f "$DOCKERFILE" \
   -t "$ARCH_TAG" \
@@ -75,10 +74,10 @@ docker buildx build --progress=plain \
   . 2>&1 | tee "$LOG_DIR/layered-base.$TARGET_ARCH.build.log"
 docker push "$ARCH_TAG"
 
-# Application changes do not invalidate metasploit-base; only the final COPY changes.
+# Application changes do not invalidate metasploit-base; only split payload layers change.
 docker buildx build --progress=plain \
   --platform "linux/$TARGET_ARCH" \
-  --target processor-msf \
+  --target processor-msf-split \
   --build-arg DOTNET_RUNTIME_VERSION="$DOTNET_RUNTIME_VERSION" \
   -f "$DOCKERFILE" \
   -t "$LATEST_TAG" \

@@ -169,6 +169,9 @@ DocProject/Help/html
 # Click-Once directory
 publish/
 
+# Generated Docker publish staging (recreated by build scripts)
+docker-context/
+
 # Publish Web Output
 *.[Pp]ublish.xml
 *.azurePubxml
