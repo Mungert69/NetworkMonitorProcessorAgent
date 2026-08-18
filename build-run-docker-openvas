@@ -1,139 +1,116 @@
 #!/bin/sh
-cp appsettings-live.json appsettings.json
-# Define variables for reusability
-SECRET_FILE="../secret"
-REPO_URL="https://mungert69:`cat $SECRET_FILE`@github.com/Mungert69/NetworkMonitorProcessor"
+# Build the current native Processor image, install OpenVAS, and publish it.
+set -eu
+( set -o pipefail ) 2>/dev/null && set -o pipefail
+
+. ./files_dir
+: "${FILES_DIR:?FILES_DIR not set in files_dir}"
+
+export DOCKER_BUILDKIT=1
+export BUILDKIT_PROGRESS=plain
+
+LOG_DIR="../_artifacts/logs"
+mkdir -p "$LOG_DIR"
+
+PROJECT="NetworkMonitorProcessor-debian12.csproj"
+DOCKERFILE="Dockerfile.trixie"
 DOCKER_COMPOSE_FILE="$HOME/code/NetworkMonitor/docker-compose-run-processor.yml"
+COMPOSE_SERVICE_NAME="networkmonitorprocessor"
 CONTAINER_NAME="processor"
 
-# Extract the image name from the docker-compose file (without the tag)
-DOCKER_IMAGE_FULL=$(grep 'image:' $DOCKER_COMPOSE_FILE | awk '{ print $2 }')
-DOCKER_IMAGE_NAME=$(echo $DOCKER_IMAGE_FULL | cut -d':' -f1)  # Extracts only the name, without the tag
-DOCKER_IMAGE_TAG=$(echo $DOCKER_IMAGE_FULL | cut -d':' -f2)  # Extracts only the tag, without the name
-echo "Docker Image Full is $DOCKER_IMAGE_FULL . Name is $DOCKER_IMAGE_NAME ."
-# Step 1: Pull the latest code from GitHub
-if ! git pull "$REPO_URL"; then
-    echo "Failed to pull from GitHub repository. Exiting..."
+[ -d "./publish" ] && rm -rf ./publish
+find ./openssl/bin -type f -name '*.cs' -delete 2>/dev/null || true
+[ -f "appsettings-live.json" ] && cp appsettings-live.json appsettings.json || echo "⚠ appsettings-live.json not found (skipping copy)."
+
+DOCKER_IMAGE_FULL=$(grep -m1 'image:' "$DOCKER_COMPOSE_FILE" | awk '{ print $2 }')
+DOCKER_IMAGE_NAME=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f1)
+OPENVAS_IMAGE="$DOCKER_IMAGE_NAME-openvas:latest"
+
+HOST_UNAME_ARCH="$(uname -m)"
+case "$HOST_UNAME_ARCH" in
+  x86_64) TARGET_ARCH="amd64"; DOTNET_ARCH="x64" ;;
+  aarch64|arm64) TARGET_ARCH="arm64"; DOTNET_ARCH="arm64" ;;
+  *)
+    echo "Unsupported host architecture: $HOST_UNAME_ARCH" >&2
     exit 1
+    ;;
+esac
+echo "Native build target: $TARGET_ARCH (dotnet arch: $DOTNET_ARCH)"
+
+MAKE_DIR="$HOME/code/NetworkMonitorLib"
+echo "Running make-dlls with --no-android"
+if ! (cd "$MAKE_DIR" && ./make-dlls --no-android); then
+  echo "make-dlls failed — check $MAKE_DIR/script_debug.log" >&2
+  exit 1
 fi
 
-# Step 2: Build and publish the Docker container
-if ! dotnet publish NetworkMonitorProcessor-debian12.csproj --os linux --arch x64 -c Release; then
-    echo "Failed to publish the Docker container. Exiting..."
-    exit 1
-fi
-cp ~/code/NetworkMonitorProcessor/bin/Release/net9.0/linux-x64/NetworkMonitor.dll ~/code/NetworkMonitorProcessor/openssl-3.4.2/bin/dlls/
-if ! dotnet publish NetworkMonitorProcessor-debian12.csproj --os linux --arch x64 /t:PublishContainer -c Release; then
-    echo "Failed to publish the Docker container. Exiting..."
-    exit 1
-fi
+dotnet test "$PROJECT"
 
-# Step 3: Start the container using Docker Compose
-if ! docker compose -f "$DOCKER_COMPOSE_FILE" up -d; then
-    echo "Failed to start the container using Docker Compose. Exiting..."
-    exit 1
-fi
+ARTIFACTS_DIR="../_artifacts/processor"
+PUBLISH_DIR="$ARTIFACTS_DIR/publish-$TARGET_ARCH"
+rm -rf "$PUBLISH_DIR"
+mkdir -p "$PUBLISH_DIR"
+dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --os linux --arch "$DOTNET_ARCH"
 
-# Step 4: Wait for the container to be ready (use a loop instead of sleep)
-echo "Waiting for the container to be ready..."
-until docker exec -it "$CONTAINER_NAME" bash -c "ls /app" >/dev/null 2>&1; do
-    sleep 2
+STAGING_DIR="./docker-context/publish"
+rm -rf "./docker-context"
+mkdir -p "$STAGING_DIR"
+cp -a "$PUBLISH_DIR/." "$STAGING_DIR/"
+
+DOTNET_RUNTIME_VERSION=$(dotnet --info | awk '
+  /^Host:/ { found_host=1; next }
+  found_host && /^[[:space:]]*Version:/ { print $2; exit }
+')
+: "${DOTNET_RUNTIME_VERSION:?Could not determine the Host version from dotnet --info}"
+echo "Using host .NET runtime version $DOTNET_RUNTIME_VERSION"
+
+# Load the native base image locally so Compose and docker commit use this build.
+docker buildx build --progress=plain \
+  --platform "linux/$TARGET_ARCH" \
+  -f "$DOCKERFILE" \
+  --build-arg DOTNET_RUNTIME_VERSION="$DOTNET_RUNTIME_VERSION" \
+  -t "$DOCKER_IMAGE_FULL" \
+  --load \
+  . 2>&1 | tee "$LOG_DIR/openvas-base.$TARGET_ARCH.build.log"
+
+COMPOSE_OVERRIDE_FILE="$(mktemp)"
+trap 'docker compose --project-directory "$FILES_DIR" --env-file "$FILES_DIR/db-only-env" -f "$DOCKER_COMPOSE_FILE" -f "$COMPOSE_OVERRIDE_FILE" down >/dev/null 2>&1 || true; rm -f "$COMPOSE_OVERRIDE_FILE"' EXIT
+cat > "$COMPOSE_OVERRIDE_FILE" <<EOF
+services:
+  ${COMPOSE_SERVICE_NAME}:
+    image: ${DOCKER_IMAGE_FULL}
+EOF
+
+docker compose --project-directory "$FILES_DIR" --env-file "$FILES_DIR/db-only-env" \
+  -f "$DOCKER_COMPOSE_FILE" -f "$COMPOSE_OVERRIDE_FILE" up -d
+
+echo "Waiting for $CONTAINER_NAME to become available..."
+attempt=0
+until docker exec "$CONTAINER_NAME" test -d /app >/dev/null 2>&1; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 60 ]; then
+    echo "$CONTAINER_NAME did not become available within 120 seconds." >&2
+    exit 1
+  fi
+  sleep 2
 done
 
-# Step 5: Update and install all required packages for standard build  in one apt-get call
-docker exec -it "$CONTAINER_NAME" bash -c "apt-get update && apt-get -y install curl xvfb libatk1.0-0 libatk-bridge2.0-0 libcups2 libxcomposite1 libxrandr2 libxdamage1 libxkbcommon-x11-0 libgbm1 libasound2 libnss3 libgdk-pixbuf2.0-0 libpango1.0-0 libpangoft2-1.0-0 libpangocairo-1.0-0"
+docker exec "$CONTAINER_NAME" bash -c '
+  set -e
+  apt-get update
+  apt-get install -y --no-install-recommends wget ca-certificates systemd systemd-sysv
+  mkdir -p /sys/fs/cgroup
+  echo "ENV container docker" >> /etc/environment
+  echo "STOPSIGNAL SIGRTMIN+3" >> /etc/systemd/system.conf
+  wget -O /tmp/openvas_install.sh https://raw.githubusercontent.com/Kastervo/OpenVAS-Installation/master/openvas_install.sh
+  chmod +x /tmp/openvas_install.sh
+  /tmp/openvas_install.sh
+  rm -rf /tmp/openvas_install.sh ~/source ~/build ~/install ~/1
+'
 
+docker exec "$CONTAINER_NAME" bash -c "ps aux | grep -E 'ospd-openvas|gvmd|gsad|notus-scanner' | grep -v grep || true"
 
-# Step 8: Update and install all required packages for full build.
-docker exec -it "$CONTAINER_NAME" bash -c "apt-get update && apt-get -y install gnupg \
-    wget \
-    curl \
-    nmap \
-    postgresql \
-    git-core \
-    libpq-dev \
-    libreadline-dev \
-    libssl-dev \
-    zlib1g-dev \
-    build-essential \
-    gconf-service \
-    libasound2 \
-    libatk1.0-0 \
-    libc6 \
-    libcairo2 \
-    libcups2 \
-    libdbus-1-3 \
-    libexpat1 \
-    libfontconfig1 \
-    libgcc1 \
-    libgconf-2-4 \
-    libgdk-pixbuf2.0-0 \
-    libglib2.0-0 \
-    libgtk-3-0 \
-    libnspr4 \
-    libpango-1.0-0 \
-    libpangocairo-1.0-0 \
-    libstdc++6 \
-    libx11-6 \
-    libx11-xcb1 \
-    libxcb1 \
-    libxcomposite1 \
-    libxcursor1 \
-    libxdamage1 \
-    libxext6 \
-    libxfixes3 \
-    libxi6 \
-    libxrandr2 \
-    libxrender1 \
-    libxss1 \
-    libxtst6 \
-    ca-certificates \
-    fonts-liberation \
-    libappindicator1 \
-    libnss3 \
-    lsb-release \
-    xdg-utils \
-    libvulkan1 \
-    libnss3-dev \
-    libgdk-pixbuf2.0-dev \
-    libxkbcommon-x11-0 \
-    libxkbcommon0 \
-    libdbus-1-dev \
-    libxtst-dev \
-    libxcomposite-dev \
-    libxdamage-dev \
-    libxrandr-dev \
-    libxss-dev \
-    libatspi2.0-0"
+docker commit "$CONTAINER_NAME" "$OPENVAS_IMAGE"
+docker push "$OPENVAS_IMAGE"
 
-
-
-# Step 12: Install and configure systemd
-docker exec -it "$CONTAINER_NAME" bash -c "apt-get update && apt-get install -y systemd systemd-sysv"
-docker exec -it "$CONTAINER_NAME" bash -c "mkdir -p /sys/fs/cgroup && \
-    echo 'ENV container docker' >> /etc/environment && \
-    echo 'STOPSIGNAL SIGRTMIN+3' >> /etc/systemd/system.conf"
-docker exec -it "$CONTAINER_NAME" bash -c "systemctl daemon-reexec"
-
-# Step 13: Download and install OpenVAS
-docker exec -it "$CONTAINER_NAME" bash -c "wget https://raw.githubusercontent.com/Kastervo/OpenVAS-Installation/master/openvas_install.sh && chmod +x openvas_install.sh"
-docker exec -it "$CONTAINER_NAME" bash -c "./openvas_install.sh"
-
-# Step 14: Verify OpenVAS service status
-docker exec -it "$CONTAINER_NAME" bash -c "ps aux | grep -E 'ospd-openvas|gvmd|gsad|notus-scanner'"
-
-# Step 15: Cleanup installation files (optional)
-docker exec -it "$CONTAINER_NAME" bash -c "rm -rf ~/source ~/build ~/install ~/1"
-
-# Step 16: Commit the updated image with OpenVAS installed
-docker commit "$CONTAINER_NAME" "$DOCKER_IMAGE_NAME-openvas:latest"
-docker push "$DOCKER_IMAGE_NAME-openvas:latest"
-
-echo 'Openvas added and openvas image saved'
-
-# Step 17: Stop the container using Docker Compose
-if ! docker compose -f "$DOCKER_COMPOSE_FILE" down; then
-    echo "Failed to stop the container using Docker Compose. Exiting..."
-    exit 1
-fi
-
+echo "OpenVAS image built and pushed: $OPENVAS_IMAGE"

@@ -66,10 +66,18 @@ rm -rf "./docker-context"
 mkdir -p "$STAGING_DIR"
 cp -a "$PUBLISH_DIR/." "$STAGING_DIR/"
 
+DOTNET_RUNTIME_VERSION=$(dotnet --info | awk '
+  /^Host:/ { found_host=1; next }
+  found_host && /^[[:space:]]*Version:/ { print $2; exit }
+')
+: "${DOTNET_RUNTIME_VERSION:?Could not determine the Host version from dotnet --info}"
+echo "Using host .NET runtime version $DOTNET_RUNTIME_VERSION"
+
 ARCH_TAG="$DOCKER_IMAGE_NAME:$BASE_IMAGE_TAG-$TARGET_ARCH"
 docker buildx build --progress=plain \
   --platform "linux/$TARGET_ARCH" \
   -f "$DOCKERFILE" \
+  --build-arg DOTNET_RUNTIME_VERSION="$DOTNET_RUNTIME_VERSION" \
   -t "$ARCH_TAG" \
   --push \
   . 2>&1 | tee "$LOG_DIR/base.$TARGET_ARCH.build.log"

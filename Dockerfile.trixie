@@ -12,8 +12,8 @@ RUN mkdir -p /home/appuser && chown -R appuser:appuser /home/appuser
 ENV HOME=/home/appuser
 
 # ---- Parameters (overridable at build) ----
-# Use official dotnet-install script to get latest runtime in the 10.0 channel.
-ARG DOTNET_CHANNEL=10.0
+# Runtime version is supplied from the build machine's `dotnet --info` Host entry.
+ARG DOTNET_RUNTIME_VERSION
 ENV DOTNET_ROOT=/usr/share/dotnet
 ENV PATH="${DOTNET_ROOT}:${PATH}"
 
@@ -68,8 +68,9 @@ RUN set -eux; \
     ; \
     rm -rf /var/lib/apt/lists/*
 
-# Install latest ASP.NET Core runtime from the chosen channel using official script
+# Install the exact ASP.NET Core runtime required by the published application.
 RUN set -eux; \
+    test -n "${DOTNET_RUNTIME_VERSION}"; \
     case "${TARGETARCH}" in \
       amd64) dotnet_arch="x64" ;; \
       arm64) dotnet_arch="arm64" ;; \
@@ -82,7 +83,7 @@ RUN set -eux; \
     /tmp/dotnet-install.sh \
       --install-dir "${DOTNET_ROOT}" \
       --runtime aspnetcore \
-      --channel "${DOTNET_CHANNEL}" \
+      --version "${DOTNET_RUNTIME_VERSION}" \
       --architecture "${dotnet_arch}"; \
     rm -f /tmp/dotnet-install.sh; \
     dotnet --info; \
