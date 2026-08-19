@@ -364,3 +364,8 @@ appsetting.json
 openssl*/bin/dlls/
 openssl*/bin/dlls/
 openssl*/bin/dlls/
+# Local AI tool state
+/.codex/
+/.qwen/
+/.gemini/
+/.pi/
