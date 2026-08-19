@@ -94,7 +94,7 @@ namespace NetworkMonitor.Processor
 
             var envStore = new EnvFileStore(envPath, loggerFactory.CreateLogger<EnvFileStore>());
             envStore.LoadIntoProcess();
-           // GetConfigHelper.Initialize(config, loggerFactory.CreateLogger<GetConfigHelper>());
+            // GetConfigHelper.Initialize(config, loggerFactory.CreateLogger<GetConfigHelper>());
 
             string appDataDirectory;
             if (string.Equals(GetConfigHelper.GetEnv("DOTNET_RUNNING_IN_CONTAINER", ""), "true", StringComparison.OrdinalIgnoreCase))
@@ -161,112 +161,112 @@ namespace NetworkMonitor.Processor
 
             try
             {
-            rabbitRepo = new RabbitRepo(loggerFactory.CreateLogger<RabbitRepo>(), netConfig);
-            var resultRabbitRepo = await rabbitRepo.ConnectAndSetUp(shutdownCts.Token);
-            if (!resultRabbitRepo.Success)
-            {
-                logger.LogError(resultRabbitRepo.Message);
-                return;
-            }
-            logger.LogInformation(resultRabbitRepo.Message);
+                rabbitRepo = new RabbitRepo(loggerFactory.CreateLogger<RabbitRepo>(), netConfig);
+                var resultRabbitRepo = await rabbitRepo.ConnectAndSetUp(shutdownCts.Token);
+                if (!resultRabbitRepo.Success)
+                {
+                    logger.LogError(resultRabbitRepo.Message);
+                    return;
+                }
+                logger.LogInformation(resultRabbitRepo.Message);
 
-            // --- Web automation singletons ---
-            ILaunchHelper launchHelper = new LaunchHelper();
+                // --- Web automation singletons ---
+                ILaunchHelper launchHelper = new LaunchHelper();
 
-            // NEW: one BrowserHost for the whole process
-            browserHost = new BrowserHost(
-                launchHelper,
-                netConfig,
-                loggerFactory.CreateLogger<BrowserHost>()
-            );
-            // ---------------------------------
-
-            _cmdProcessorProvider = new CmdProcessorProvider(
-               loggerFactory,
-               rabbitRepo,
-               netConfig,
-               browserHost
-           );
-            var resultCmdProcessorProvider = await _cmdProcessorProvider.Setup();
-
-            _connectProvider = new ConnectProvider(
-                loggerFactory,
-                rabbitRepo,
-                netConfig,
-                browserHost,
-                _cmdProcessorProvider
-            );
-            var resultConnectProvider = await _connectProvider.Setup();
-
-            // ConnectFactory (keep as-is unless you updated its ctor to also accept IBrowserHost)
-            _connectFactory = new NetworkMonitor.Connection.ConnectFactory(
-                loggerFactory.CreateLogger<ConnectFactory>(),
-                netConfig: netConfig,
-                cmdProcessorProvider: _cmdProcessorProvider,
-                 browserHost: browserHost,
-                 connectProvider: _connectProvider
-            );
-
-            _ = _connectFactory.SetupChromium(netConfig);
-
-            _monitorPingProcessor = new MonitorPingProcessor(
-                loggerFactory.CreateLogger<MonitorPingProcessor>(),
-                netConfig,
-                _connectFactory,
-                fileRepo,
-                rabbitRepo,
-                processorStates,
-                protectedConfigManager
-            );
-
-            rabbitListener = new RabbitListener(
-                _monitorPingProcessor,
-                loggerFactory.CreateLogger<RabbitListener>(),
-                netConfig,
-                processorStates,
-                _cmdProcessorProvider,
-                _connectProvider
-            );
-
-            var resultListener = await rabbitListener.Setup(shutdownCts.Token);
-            if (!resultListener.Success)
-            {
-                logger.LogError(resultListener.Message);
-                return;
-            }
-            logger.LogInformation(resultListener.Message);
-
-            var result = await _monitorPingProcessor.Init(new ProcessorInitObj());
-            if (!result.Success)
-            {
-                logger.LogError(result.Message);
-                return;
-            }
-            logger.LogInformation(result.Message);
-
-            processorStates.IsSetup = result.Success;
-
-            if (config["AuthDevice"] == "true")
-            {
-                var authService = new AuthService(
-                    loggerFactory.CreateLogger<AuthService>(),
+                // NEW: one BrowserHost for the whole process
+                browserHost = new BrowserHost(
+                    launchHelper,
                     netConfig,
-                    rabbitRepo,
-                    processorStates
+                    loggerFactory.CreateLogger<BrowserHost>()
                 );
-                await authService.InitializeAsync();
-                await authService.SendAuthRequestAsync();
-                await authService.PollForTokenAsync(shutdownCts.Token);
-            }
+                // ---------------------------------
 
-            try
-            {
-                await Task.Delay(Timeout.InfiniteTimeSpan, shutdownCts.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                logger.LogInformation("Processor agent shutdown requested.");
-            }
+                _cmdProcessorProvider = new CmdProcessorProvider(
+                   loggerFactory,
+                   rabbitRepo,
+                   netConfig,
+                   browserHost
+               );
+                var resultCmdProcessorProvider = await _cmdProcessorProvider.Setup();
+
+                _connectProvider = new ConnectProvider(
+                    loggerFactory,
+                    rabbitRepo,
+                    netConfig,
+                    browserHost,
+                    _cmdProcessorProvider
+                );
+                var resultConnectProvider = await _connectProvider.Setup();
+
+                // ConnectFactory (keep as-is unless you updated its ctor to also accept IBrowserHost)
+                _connectFactory = new NetworkMonitor.Connection.ConnectFactory(
+                    loggerFactory.CreateLogger<ConnectFactory>(),
+                    netConfig: netConfig,
+                    cmdProcessorProvider: _cmdProcessorProvider,
+                     browserHost: browserHost,
+                     connectProvider: _connectProvider
+                );
+
+                _ = _connectFactory.SetupChromium(netConfig);
+
+                _monitorPingProcessor = new MonitorPingProcessor(
+                    loggerFactory.CreateLogger<MonitorPingProcessor>(),
+                    netConfig,
+                    _connectFactory,
+                    fileRepo,
+                    rabbitRepo,
+                    processorStates,
+                    protectedConfigManager
+                );
+
+                rabbitListener = new RabbitListener(
+                    _monitorPingProcessor,
+                    loggerFactory.CreateLogger<RabbitListener>(),
+                    netConfig,
+                    processorStates,
+                    _cmdProcessorProvider,
+                    _connectProvider
+                );
+
+                var resultListener = await rabbitListener.Setup(shutdownCts.Token);
+                if (!resultListener.Success)
+                {
+                    logger.LogError(resultListener.Message);
+                    return;
+                }
+                logger.LogInformation(resultListener.Message);
+
+                var result = await _monitorPingProcessor.Init(new ProcessorInitObj());
+                if (!result.Success)
+                {
+                    logger.LogError(result.Message);
+                    return;
+                }
+                logger.LogInformation(result.Message);
+
+                processorStates.IsSetup = result.Success;
+
+                if (config["AuthDevice"] == "true")
+                {
+                    var authService = new AuthService(
+                        loggerFactory.CreateLogger<AuthService>(),
+                        netConfig,
+                        rabbitRepo,
+                        processorStates
+                    );
+                    await authService.InitializeAsync();
+                    await authService.SendAuthRequestAsync();
+                    await authService.PollForTokenAsync(shutdownCts.Token);
+                }
+
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, shutdownCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    logger.LogInformation("Processor agent shutdown requested.");
+                }
             }
             finally
             {

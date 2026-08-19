@@ -16,10 +16,11 @@ namespace NetworkMonitor.Objects.Repository
             var result = new ResultObj();
             try
             {
-                var alertServiceAlertObj=new AlertServiceAlertObj(){
-                    AppID=appID,
-                    AuthKey=authKey,
-                    AlertFlagObjs=alertFlagObjs
+                var alertServiceAlertObj = new AlertServiceAlertObj()
+                {
+                    AppID = appID,
+                    AuthKey = authKey,
+                    AlertFlagObjs = alertFlagObjs
                 };
 
                 await rabbitRepo.PublishAsync<AlertServiceAlertObj>("alertMessageResetAlerts", alertServiceAlertObj);
@@ -35,22 +36,22 @@ namespace NetworkMonitor.Objects.Repository
             return result;
         }
 
-       /* public static void ProcessorResetAlerts(ILogger logger, IRabbitRepo rabbitRepo, Dictionary<string, List<int>> monitorIPDic)
-        {
-            try
-            {
-                foreach (KeyValuePair<string, List<int>> kvp in monitorIPDic)
-                {
-                    var monitorIPIDs = new List<int>(kvp.Value);
-                    // Dont publish this at the moment as its causing alerts to refire.
-                    rabbitRepo.Publish<List<int>>("processorResetAlerts" + kvp.Key, monitorIPIDs);
-                }
-            }
-            catch (Exception e)
-            {
-                logger.LogError(" Error : failed to publish ProcessResetAlerts. Error was :" + e.ToString());
-            }
-        }*/
+        /* public static void ProcessorResetAlerts(ILogger logger, IRabbitRepo rabbitRepo, Dictionary<string, List<int>> monitorIPDic)
+         {
+             try
+             {
+                 foreach (KeyValuePair<string, List<int>> kvp in monitorIPDic)
+                 {
+                     var monitorIPIDs = new List<int>(kvp.Value);
+                     // Dont publish this at the moment as its causing alerts to refire.
+                     rabbitRepo.Publish<List<int>>("processorResetAlerts" + kvp.Key, monitorIPIDs);
+                 }
+             }
+             catch (Exception e)
+             {
+                 logger.LogError(" Error : failed to publish ProcessResetAlerts. Error was :" + e.ToString());
+             }
+         }*/
 
         public static Task MonitorPingInfosLowPriorityThread(ILogger logger, IRabbitRepo rabbitRepo, List<MonitorPingInfo> monitorPingInfos, List<int> removeMonitorPingInfoIDs, List<RemovePingInfo> removePingInfos, List<SwapMonitorPingInfo> swapMonitorPingInfos, List<PingInfo> pingInfos, string appID, uint piIDKey, bool saveState, IFileRepo fileRepo, string authKey)
         {
@@ -86,7 +87,7 @@ namespace NetworkMonitor.Objects.Repository
             {
                 if (monitorPingInfos != null && monitorPingInfos.Count() != 0)
                 {
-                    int countMonPingInfos=monitorPingInfos.Count();
+                    int countMonPingInfos = monitorPingInfos.Count();
                     //var cutMonitorPingInfos = monitorPingInfos.ConvertAll(x => new MonitorPingInfo(x));
                     //timerStr += " Event (Created Cut MonitorPingInfos) at " + timer.ElapsedMilliseconds + " : ";
                     //var pingInfos = new List<PingInfo>();
@@ -109,7 +110,7 @@ namespace NetworkMonitor.Objects.Repository
                         monitorStatusAlert.EndPointType = f.EndPointType;
                         monitorStatusAlert.Timeout = f.Timeout;
                         monitorStatusAlert.AddUserEmail = f.AddUserEmail;
-                     monitorStatusAlert.IsEmailVerified = f.IsEmailVerified;
+                        monitorStatusAlert.IsEmailVerified = f.IsEmailVerified;
                         monitorStatusAlerts.Add(monitorStatusAlert);
                     }
                     );
@@ -122,7 +123,7 @@ namespace NetworkMonitor.Objects.Repository
                     processorDataObj.PingInfos = pingInfos;
                     processorDataObj.AppID = appID;
                     processorDataObj.PiIDKey = piIDKey;
-                    processorDataObj.AuthKey=authKey;
+                    processorDataObj.AuthKey = authKey;
 
 
                     var processorDataObjAlert = new ProcessorDataObj();
@@ -130,12 +131,12 @@ namespace NetworkMonitor.Objects.Repository
                     processorDataObjAlert.MonitorStatusAlerts = monitorStatusAlerts;
                     processorDataObjAlert.PingInfos = new List<PingInfo>();
                     processorDataObjAlert.AppID = appID;
-                    processorDataObjAlert.AuthKey=authKey;
-                    int countMonStatusAlerts=monitorStatusAlerts.Count();
+                    processorDataObjAlert.AuthKey = authKey;
+                    int countMonStatusAlerts = monitorStatusAlerts.Count();
                     timerStr += " Event (Finished ProcessorDataObj Setup) at " + timer.ElapsedMilliseconds + " : ";
                     await rabbitRepo.PublishJsonZAsync<ProcessorDataObj>("alertUpdateMonitorStatusAlerts", processorDataObjAlert);
                     timerStr += $" Event (Published {countMonStatusAlerts} MonitorStatusAlerts to alertservice) at " + timer.ElapsedMilliseconds + " : ";
-                    logger.LogTrace(" Sent ProcessorDataObjAlert to Alert Service :  "+JsonUtils.WriteJsonObjectToString<ProcessorDataObj>(processorDataObjAlert));
+                    logger.LogTrace(" Sent ProcessorDataObjAlert to Alert Service :  " + JsonUtils.WriteJsonObjectToString<ProcessorDataObj>(processorDataObjAlert));
                     if (pingInfos != null)
                     {
                         result.Message += " Count of PingInfos " + pingInfos.Count() + " . ";
@@ -150,8 +151,8 @@ namespace NetworkMonitor.Objects.Repository
                         string jsonZ = await rabbitRepo.PublishJsonZWithIDAsync<ProcessorDataObj>("dataUpdateMonitorPingInfos", processorDataObj, appID);
                         await fileRepo.SaveStateStringAsync("ProcessorDataObj", jsonZ);
                         timerStr += $" Event (Saved {countMonPingInfos} MonitorPingInfos to statestore) at " + timer.ElapsedMilliseconds + " : ";
-                        logger.LogTrace(" Sent ProcessorDataObj to Data Service :  "+JsonUtils.WriteJsonObjectToString<ProcessorDataObj>(processorDataObj));
-                    
+                        logger.LogTrace(" Sent ProcessorDataObj to Data Service :  " + JsonUtils.WriteJsonObjectToString<ProcessorDataObj>(processorDataObj));
+
                     }
                     //pingInfos = null;
                     //cutMonitorPingInfos = null;

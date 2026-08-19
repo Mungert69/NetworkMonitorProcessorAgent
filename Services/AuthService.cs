@@ -299,17 +299,17 @@ namespace NetworkMonitor.Processor.Services
                     result.Success = loadResult.Success;
                     return result;
                 }
-                result.Message=loadResult.Message;
+                result.Message = loadResult.Message;
                 result.Success = true;
                 result.Data = loadResult.Data;
 
 
-                if (loadResult.Data!=null && loadResult.Data.RabbitHostName != null && loadResult.Data.RabbitHostName != "" && _netConfig.LocalSystemUrl.RabbitHostName != loadResult.Data.RabbitHostName)
+                if (loadResult.Data != null && loadResult.Data.RabbitHostName != null && loadResult.Data.RabbitHostName != "" && _netConfig.LocalSystemUrl.RabbitHostName != loadResult.Data.RabbitHostName)
                 {
                     _netConfig.LocalSystemUrl.RabbitHostName = loadResult.Data.RabbitHostName;
                     flag = true;
                 }
-                if (loadResult.Data!=null && loadResult.Data.RabbitPort != 0 && _netConfig.LocalSystemUrl.RabbitPort != loadResult.Data.RabbitPort)
+                if (loadResult.Data != null && loadResult.Data.RabbitPort != 0 && _netConfig.LocalSystemUrl.RabbitPort != loadResult.Data.RabbitPort)
                 {
                     _netConfig.LocalSystemUrl.RabbitPort = loadResult.Data.RabbitPort;
                     flag = true;
@@ -404,11 +404,11 @@ namespace NetworkMonitor.Processor.Services
                         EndPointTypeFactory.ApplyPlatformCapabilityPolicy(_netConfig, _netConfig.OSPlatform, _logger);
 
                         var processorObj = new ProcessorObj();
-                        processorObj.Location = userInfo.Email + "-" + appNameStr+machineName;
+                        processorObj.Location = userInfo.Email + "-" + appNameStr + machineName;
                         processorObj.AppID = newAppID;
                         processorObj.Owner = userInfo.UserID;
                         processorObj.IsPrivate = true;
-                        processorObj.DisabledEndPointTypes=_netConfig.DisabledEndpointTypes;
+                        processorObj.DisabledEndPointTypes = _netConfig.DisabledEndpointTypes;
                         processorObj.DisabledCommands = _netConfig.DisabledCommands;
                         _netConfig.Owner = userInfo.UserID;
                         _netConfig.MonitorLocation = userInfo.Email + "-" + appNameStr + machineName;

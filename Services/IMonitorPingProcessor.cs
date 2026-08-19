@@ -12,15 +12,15 @@ namespace NetworkMonitor.Processor.Services
         Task<ResultObj> SetAuthKey(ProcessorInitObj processorIntiObj);
         ResultObj AddMonitorIPsToQueueDic(ProcessorQueueDicObj queueObj);
         Task<ResultObj> Connect(ProcessorConnectObj connectObj);
-        Task <ResultObj> WakeUp();
+        Task<ResultObj> WakeUp();
         Task<ResultObj> RefreshAuthKey(RefreshAuthKeyObj refreshAuthKeyObj);
         List<ResultObj> UpdateAlertSent(List<int> monitorPingInfoIDs, bool alertSent);
         List<ResultObj> UpdateAlertFlag(List<int> monitorPingInfoIDs, bool alertFlag);
         Task<List<ResultObj>> ResetAlerts(List<int> monitorIPIDs);
-        void  ProcessesMonitorReturnData(ProcessorDataObj processorDataObj);
+        void ProcessesMonitorReturnData(ProcessorDataObj processorDataObj);
 
         Task<ResultObj> ProcessorUserEvent(ProcessorUserEventObj processorUserEventObj);
         //bool Awake{get;set;}
-         string AppID { get;  }
+        string AppID { get; }
     }
 }

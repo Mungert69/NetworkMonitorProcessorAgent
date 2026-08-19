@@ -12,9 +12,9 @@ namespace NetworkMonitor.Processor.Services
     public class MonitorPingCollection
     {
         private readonly ILogger _logger;
-        private string _appID="";
+        private string _appID = "";
         private SemaphoreSlim _localLock = new SemaphoreSlim(1);
-        private PingParams _pingParams= new PingParams();
+        private PingParams _pingParams = new PingParams();
         private ConcurrentDictionary<ulong, RemovePingInfo> _removePingInfos = new ConcurrentDictionary<ulong, RemovePingInfo>();
         private ConcurrentDictionary<int, MonitorPingInfo> _monitorPingInfos = new ConcurrentDictionary<int, MonitorPingInfo>();
         private ConcurrentDictionary<ulong, PingInfo> _pingInfos = new ConcurrentDictionary<ulong, PingInfo>();
@@ -80,15 +80,15 @@ namespace NetworkMonitor.Processor.Services
             }
         }
 
-          public async Task ChangeAppID(SemaphoreSlim lockObj, string appID)
+        public async Task ChangeAppID(SemaphoreSlim lockObj, string appID)
         {
             await lockObj.WaitAsync();
-            _appID=appID;
+            _appID = appID;
             try
             {
                 foreach (MonitorPingInfo monitorPingInfo in _monitorPingInfos.Values.ToList())
                 {
-                    monitorPingInfo.AppID=appID;
+                    monitorPingInfo.AppID = appID;
                 }
             }
             catch (Exception ex)
@@ -100,7 +100,7 @@ namespace NetworkMonitor.Processor.Services
                 lockObj.Release();
             }
         }
-      
+
         public void Merge(MPIConnect mpiConnect, int monitorIPID)
         {
             var mergeMonitorPingInfo = _monitorPingInfos.Values.FirstOrDefault(p => p.MonitorIPID == monitorIPID);
@@ -143,7 +143,7 @@ namespace NetworkMonitor.Processor.Services
                 mergeMonitorPingInfo.MonitorStatus.EventTime = mpiConnect.EventTime;
                 mergeMonitorPingInfo.MonitorStatus.Message = mpiConnect.Message;
                 mergeMonitorPingInfo.Status = mpiConnect.Message;
-                mergeMonitorPingInfo.SiteHash=mpiConnect.SiteHash;
+                mergeMonitorPingInfo.SiteHash = mpiConnect.SiteHash;
             }
         }
 
@@ -176,7 +176,7 @@ namespace NetworkMonitor.Processor.Services
                 return result;
             }
             result.Success = false;
-            result.Message = " Error : Failed to remove " + failCount+ " PingInfos from PingInfos. Removed " + count + " PingInfos.";
+            result.Message = " Error : Failed to remove " + failCount + " PingInfos from PingInfos. Removed " + count + " PingInfos.";
             return result;
 
         }
@@ -218,7 +218,7 @@ namespace NetworkMonitor.Processor.Services
                 return result;
             }
             result.Success = false;
-            result.Message =  " Error : Failed to remove " + failCount+ " MonitorPingInfos from MonitorPingInfos. Removed " + count + " MonitorPingInfos.";
+            result.Message = " Error : Failed to remove " + failCount + " MonitorPingInfos from MonitorPingInfos. Removed " + count + " MonitorPingInfos.";
             return result;
         }
 
@@ -246,7 +246,7 @@ namespace NetworkMonitor.Processor.Services
             if (failCount == 0 && count > 0)
             {
                 result.Success = true;
-                result.Message =  $" Success : {count} monitor events cleared from send queue.";
+                result.Message = $" Success : {count} monitor events cleared from send queue.";
                 return result;
             }
             if (failCount == 0 && count == 0)
@@ -282,7 +282,7 @@ namespace NetworkMonitor.Processor.Services
             if (failCount == 0 && count > 0)
             {
                 result.Success = true;
-                result.Message =  $" Success : {count} Monitor events sent to Monitor Service .";
+                result.Message = $" Success : {count} Monitor events sent to Monitor Service .";
                 return result;
             }
             if (failCount == 0 && count == 0)
@@ -360,7 +360,8 @@ namespace NetworkMonitor.Processor.Services
                     {
                         _logger.LogError(" Error : MonitorPingInfoFactory failed to add MonitorPingInfo for MonitorIP ID=" + monIP.ID);
 
-                    };
+                    }
+                    ;
                     i++;
                 }
                 result.Success = resultPingInfos.Success && resultRemovePingInfos.Success;
