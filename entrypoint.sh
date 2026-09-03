@@ -35,6 +35,7 @@ chown -R "$TARGET_UID:$TARGET_GID" "$STATE_DIR" || true
 find "$STATE_DIR" -type d -exec chmod g-s {} + 2>/dev/null || true
 find "$STATE_DIR" -type d -exec chmod 775 {} + 2>/dev/null || true
 find "$STATE_DIR" -type f -exec chmod 664 {} + 2>/dev/null || true
+find "$STATE_DIR" -type f -name '.env' -exec chmod 600 {} + 2>/dev/null || true
 
 # write test as the target user (fail fast if not writable)
 umask 002
@@ -64,4 +65,3 @@ if [ "${1:-}" = "run" ]; then
     exec dotnet /app/NetworkMonitorProcessor-debian12.dll "$@" 2>&1 | tee -a "$LOG_FILE"
   fi
 fi
-
