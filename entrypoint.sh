@@ -59,9 +59,11 @@ if [ "${1:-}" = "run" ]; then
     log "Using xvfb-run for virtual display."
     export DISPLAY=:99
     exec xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
-      dotnet /app/NetworkMonitorProcessor-debian12.dll "$@" 2>&1 | tee -a "$LOG_FILE"
+      dotnet /app/NetworkMonitorProcessor-debian12.dll "$@" \
+      > >(tee -a "$LOG_FILE") 2>&1
   else
     log "xvfb-run not found. Running directly."
-    exec dotnet /app/NetworkMonitorProcessor-debian12.dll "$@" 2>&1 | tee -a "$LOG_FILE"
+    exec dotnet /app/NetworkMonitorProcessor-debian12.dll "$@" \
+      > >(tee -a "$LOG_FILE") 2>&1
   fi
 fi
