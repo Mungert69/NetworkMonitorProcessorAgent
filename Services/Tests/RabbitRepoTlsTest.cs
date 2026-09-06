@@ -9,6 +9,8 @@ using System.Reflection;
 using RabbitMQ.Client;
 using System.IO;
 using System;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace NetworkMonitorProcessor.Services.Tests
 {
@@ -101,6 +103,44 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             Assert.True(sslOption.Enabled);
             Assert.Equal(SslPolicyErrors.None, sslOption.AcceptablePolicyErrors);
             Assert.NotNull(sslOption.CertificateValidationCallback);
+        }
+
+        [Fact]
+        public void RabbitRepo_LegacyAndroid_Rejects_UntrustedSelfSignedCertificate()
+        {
+            const string hostName = "rabbit.audit.invalid";
+            using var rsa = RSA.Create(2048);
+            var request = new CertificateRequest(
+                $"CN={hostName}",
+                rsa,
+                HashAlgorithmName.SHA256,
+                RSASignaturePadding.Pkcs1);
+            var subjectAlternativeNames = new SubjectAlternativeNameBuilder();
+            subjectAlternativeNames.AddDnsName(hostName);
+            request.CertificateExtensions.Add(subjectAlternativeNames.Build());
+            using var certificate = request.CreateSelfSigned(
+                DateTimeOffset.UtcNow.AddMinutes(-1),
+                DateTimeOffset.UtcNow.AddDays(1));
+
+            var repo = new RabbitRepo(
+                new Mock<ILogger<RabbitRepo>>().Object,
+                new SystemUrl
+                {
+                    RabbitHostName = hostName,
+                    RabbitPort = 5671,
+                    UseTls = true,
+                    AndroidSdkLevel = 23,
+                    LegacyIntermediateUrl = ""
+                });
+            var sslOption = InvokeBuildSslOption(repo);
+
+            var accepted = sslOption.CertificateValidationCallback!(
+                new object(),
+                certificate,
+                null,
+                SslPolicyErrors.RemoteCertificateChainErrors);
+
+            Assert.False(accepted);
         }
 
         [Fact]
