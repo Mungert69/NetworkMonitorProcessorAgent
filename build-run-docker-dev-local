@@ -47,7 +47,7 @@ ARTIFACTS_DIR="../_artifacts/processor"
 PUBLISH_DIR="$ARTIFACTS_DIR/publish-$TARGET_ARCH"
 rm -rf "$PUBLISH_DIR"
 mkdir -p "$PUBLISH_DIR"
-dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --os linux --arch "$DOTNET_ARCH"
+dotnet publish "$PROJECT" -c Release -t:Rebuild -o "$PUBLISH_DIR" --os linux --arch "$DOTNET_ARCH"
 
 STAGING_DIR="./docker-context/publish"
 rm -rf "./docker-context"
