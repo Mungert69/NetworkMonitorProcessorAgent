@@ -101,6 +101,45 @@ namespace NetworkMonitorProcessor.Services.Tests
             }
         }
 
+        [Fact]
+        public async Task SetAuthKey_RejectsAnUpdateWhoseSignatureDoesNotVerify()
+        {
+            var settings = new Dictionary<string, string?> { ["AppID"] = "configured-processor-id" };
+            var cfg = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                .AddInMemoryCollection(settings)
+                .Build();
+            var netConfig = new NetConnectConfig(cfg, "TestSection");
+            var monitor = new Mock<IMonitorPingProcessor>();
+            var verifier = new Mock<IAuthKeySignatureVerifier>();
+            verifier.Setup(x => x.VerifyAsync(It.IsAny<NetworkMonitor.Objects.ServiceMessage.ProcessorInitObj>(), default))
+                .ReturnsAsync(false);
+
+            var listener = new RabbitListener(
+                monitor.Object,
+                new Mock<ILogger>().Object,
+                netConfig,
+                new LocalProcessorStates(),
+                new Mock<ICmdProcessorProvider>().Object,
+                new DummyConnectProvider(),
+                verifier.Object);
+
+            try
+            {
+                var result = await listener.SetAuthKey(new NetworkMonitor.Objects.ServiceMessage.ProcessorInitObj
+                {
+                    AuthKey = "replacement-auth-key",
+                    AuthKeySignature = "invalid"
+                });
+
+                Assert.False(result.Success);
+                monitor.Verify(x => x.SetAuthKey(It.IsAny<NetworkMonitor.Objects.ServiceMessage.ProcessorInitObj>()), Times.Never);
+            }
+            finally
+            {
+                listener.Dispose();
+            }
+        }
+
         private static InspectableRabbitListener CreateInspectableListener(string appId)
         {
             var settings = new Dictionary<string, string?>
