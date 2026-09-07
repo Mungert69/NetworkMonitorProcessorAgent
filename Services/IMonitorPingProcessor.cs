@@ -13,7 +13,6 @@ namespace NetworkMonitor.Processor.Services
         ResultObj AddMonitorIPsToQueueDic(ProcessorQueueDicObj queueObj);
         Task<ResultObj> Connect(ProcessorConnectObj connectObj);
         Task<ResultObj> WakeUp();
-        Task<ResultObj> RefreshAuthKey(RefreshAuthKeyObj refreshAuthKeyObj);
         List<ResultObj> UpdateAlertSent(List<int> monitorPingInfoIDs, bool alertSent);
         List<ResultObj> UpdateAlertFlag(List<int> monitorPingInfoIDs, bool alertFlag);
         Task<List<ResultObj>> ResetAlerts(List<int> monitorIPIDs);

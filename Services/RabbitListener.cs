@@ -22,9 +22,8 @@ namespace NetworkMonitor.Objects.Repository
         ResultObj AlertSent(List<int> monitorIPIDs);
         Task<ResultObj> ResetAlerts(List<int> monitorIPIDs);
         ResultObj QueueDic(ProcessorQueueDicObj queueDicObj);
-        Task<ResultObj> WakeUp();
+        Task<ResultObj> WakeUp(ProcessorConnectObj processorConnectObj);
         Task<ResultObj> ProcessorUserEvent(ProcessorUserEventObj processorUserEventObj);
-        Task<ResultObj> RefreshAuthKey(RefreshAuthKeyObj refreshAuthKeyObj);
         Task Shutdown();
         Task<ResultObj> Setup();
         Task<ResultObj> Setup(CancellationToken cancellationToken);
@@ -187,12 +186,6 @@ namespace NetworkMonitor.Objects.Repository
             });
             _rabbitMQObjs.Add(new RabbitMQObj()
             {
-                ExchangeName = "refreshAuthKey" + _netConfig.AppID,
-                FuncName = "refreshAuthKey",
-                MessageTimeout = 600000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
                 ExchangeName = "processorScan" + _netConfig.AppID,
                 FuncName = "processorScan",
                 MessageTimeout = 6000000
@@ -334,9 +327,9 @@ namespace NetworkMonitor.Objects.Repository
                             });
                             break;
                         case "processorWakeUp":
-                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorWakeUp", async (_, _) =>
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorWakeUp", async (model, ea) =>
                             {
-                                result = await WakeUp();
+                                result = await WakeUp(ConvertToObject<ProcessorConnectObj>(model, ea));
                             });
                             break;
                         case "processorAuthKey":
@@ -349,12 +342,6 @@ namespace NetworkMonitor.Objects.Repository
                             await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorUserEvent", async (model, ea) =>
                             {
                                 result = await ProcessorUserEvent(ConvertToObject<ProcessorUserEventObj>(model, ea));
-                            });
-                            break;
-                        case "refreshAuthKey":
-                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "refreshAuthKey", async (model, ea) =>
-                            {
-                                result = await RefreshAuthKey(ConvertToObject<RefreshAuthKeyObj>(model, ea));
                             });
                             break;
                         case "processorScan":
@@ -468,6 +455,12 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
 
             }
+            if (connectObj.AuthKey != _netConfig.AuthKey)
+            {
+                result.Message += "Error : AuthKey not valid.";
+                _logger.LogError(result.Message);
+                return result;
+            }
             try
             {
                 if (connectObj.NextRunInterval != 0 && connectObj.NextRunInterval != _pollingInterval.TotalMilliseconds)
@@ -551,6 +544,12 @@ namespace NetworkMonitor.Objects.Repository
                 _logger.LogError(result.Message);
                 return result;
 
+            }
+            if (processorDataObj.AuthKey != _netConfig.AuthKey)
+            {
+                result.Message += "Error : AuthKey not valid.";
+                _logger.LogError(result.Message);
+                return result;
             }
             try
             {
@@ -1376,6 +1375,12 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
 
             }
+            if (processorUserEventObj.AuthKey != _netConfig.AuthKey)
+            {
+                result.Message += "Error : AuthKey not valid.";
+                _logger.LogError(result.Message);
+                return result;
+            }
 
             try
             {
@@ -1397,45 +1402,18 @@ namespace NetworkMonitor.Objects.Repository
             return result;
         }
 
-        public async Task<ResultObj> RefreshAuthKey(RefreshAuthKeyObj? refreshAuthKeyObj)
-        {
-            ResultObj result = new ResultObj();
-            result.Success = false;
-            result.Message = "MessageAPI : RefreshAuthKey : ";
-            if (refreshAuthKeyObj == null)
-            {
-                result.Success = false;
-                result.Message += " Error : refreshAuthKeyObj was null .";
-                _logger.LogError(result.Message);
-                return result;
 
-            }
-
-            try
-            {
-                ResultObj refreshResult = await _monitorPingProcessor.RefreshAuthKey(refreshAuthKeyObj);
-                result.Message += refreshResult.Message;
-                result.Success = refreshResult.Success;
-                result.Data = refreshResult.Data;
-                if (result.Success == true)
-                    _logger.LogInformation(result.Message);
-                else _logger.LogError(result.Message);
-            }
-            catch (Exception e)
-            {
-                result.Data = null;
-                result.Success = false;
-                result.Message += " Error : Failed to receive message : Error was : " + e.Message + " ";
-                _logger.LogError(result.Message);
-            }
-            return result;
-        }
-
-        public async Task<ResultObj> WakeUp()
+        public async Task<ResultObj> WakeUp(ProcessorConnectObj? processorConnectObj)
         {
             ResultObj result = new ResultObj();
             result.Success = false;
             result.Message = " MessageAPI : WakeUp : ";
+            if (processorConnectObj == null || processorConnectObj.AuthKey != _netConfig.AuthKey)
+            {
+                result.Message += "Error : AuthKey not valid.";
+                _logger.LogError(result.Message);
+                return result;
+            }
             try
             {
                 ResultObj connectResult = await _monitorPingProcessor.WakeUp();

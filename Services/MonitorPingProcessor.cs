@@ -37,8 +37,6 @@ namespace NetworkMonitor.Processor.Services
         private readonly IProtectedConfigManager _protectedConfigManager;
         private readonly SemaphoreSlim _configPersistenceLock = new(1, 1);
         private readonly IReadOnlyList<ProtectedParameter> _protectedParameters;
-        private DateTime _nextLegacyAuthRefreshAttemptUtc = DateTime.MinValue;
-        private static readonly TimeSpan LegacyAuthRefreshCooldown = TimeSpan.FromHours(6);
         private static readonly TimeSpan MemoryTelemetryInterval = TimeSpan.FromMinutes(1);
         private static long _nextMemoryTelemetryUtcTicks = DateTime.MinValue.Ticks;
 
@@ -523,114 +521,6 @@ namespace NetworkMonitor.Processor.Services
             _processorStates.IsSetup = result.Success;
             if (result.Success) result.Message += " Success : Setup completed ";
             _processorStates.SetupMessage = result.Message;
-            return result;
-        }
-
-        public async Task<ResultObj> RefreshAuthKey(RefreshAuthKeyObj refreshAuthKeyObj)
-        {
-            var result = new ResultObj
-            {
-                Success = false,
-                Message = " RefreshAuthKey : "
-            };
-
-            if (refreshAuthKeyObj == null)
-            {
-                result.Message += "Error : refreshAuthKeyObj was null.";
-                return result;
-            }
-
-            var refreshUser = refreshAuthKeyObj.RefreshUserAgent;
-            var refreshSystem = refreshAuthKeyObj.RefreshSystemAgent;
-
-            if (refreshUser == refreshSystem)
-            {
-                result.Message += "Error : specify exactly one target (user or system).";
-                return result;
-            }
-
-            var isUserAuthorizedAgent = _netConfig.AgentUserFlow.IsAuthorized;
-            if (refreshUser && !isUserAuthorizedAgent)
-            {
-                result.Success = true;
-                result.Message += "Skipped system agent for user refresh request.";
-                return result;
-            }
-
-            if (refreshSystem && isUserAuthorizedAgent)
-            {
-                result.Success = true;
-                result.Message += "Skipped user-authorized agent for system refresh request.";
-                return result;
-            }
-
-            var reason = string.IsNullOrWhiteSpace(refreshAuthKeyObj.Reason)
-                ? "rabbit-refresh"
-                : refreshAuthKeyObj.Reason.Trim();
-
-            var refreshResult = await RequestLegacyAuthRefreshIfNeeded(reason);
-            result.Success = refreshResult.Success;
-            result.Message += refreshResult.Message;
-            return result;
-        }
-
-        private async Task<ResultObj> RequestLegacyAuthRefreshIfNeeded(string reason)
-        {
-            var result = new ResultObj
-            {
-                Success = true,
-                Message = " LegacyAuthRefresh : "
-            };
-
-            if (string.IsNullOrWhiteSpace(_netConfig.AuthKey) || _netConfig.AuthKey.StartsWith("v3:", StringComparison.Ordinal))
-            {
-                result.Message += "Skipped modern auth key.";
-                return result;
-            }
-
-            if (DateTime.UtcNow < _nextLegacyAuthRefreshAttemptUtc)
-            {
-                result.Message += "Skipped due to cooldown.";
-                return result;
-            }
-
-            if (string.IsNullOrWhiteSpace(_netConfig.AppID) || string.IsNullOrWhiteSpace(_netConfig.Owner))
-            {
-                result.Success = false;
-                result.Message += "Error : Missing AppID or Owner.";
-                return result;
-            }
-
-            try
-            {
-                EndPointTypeFactory.ApplyPlatformCapabilityPolicy(_netConfig, _netConfig.OSPlatform, _logger);
-
-                var processorObj = new ProcessorObj
-                {
-                    AppID = _netConfig.AppID,
-                    Owner = _netConfig.Owner,
-                    Location = string.IsNullOrWhiteSpace(_netConfig.MonitorLocation) ? _netConfig.AppID : _netConfig.MonitorLocation,
-                    IsPrivate = false,
-                    IsEnabled = true,
-                    MaxLoad = _netConfig.LocalSystemUrl.MaxLoad,
-                    RabbitHost = _netConfig.LocalSystemUrl.RabbitHostName ?? string.Empty,
-                    RabbitPort = _netConfig.LocalSystemUrl.RabbitPort,
-                    DisabledCommands = _netConfig.DisabledCommands,
-                    DisabledEndPointTypes = _netConfig.DisabledEndpointTypes
-                };
-
-                await _rabbitRepo.PublishAsync("genAuthKey", processorObj);
-                _nextLegacyAuthRefreshAttemptUtc = DateTime.UtcNow.Add(LegacyAuthRefreshCooldown);
-                result.Message += $"Requested key refresh ({reason}) for AppID {_netConfig.AppID}.";
-            }
-            catch (Exception ex)
-            {
-                _nextLegacyAuthRefreshAttemptUtc = DateTime.UtcNow.Add(TimeSpan.FromMinutes(30));
-                result.Success = false;
-                result.Message += $"Error : Failed to request key refresh. Error was : {ex.Message}";
-                _logger.LogError("Failed to request legacy auth refresh for AppID {AppID}. Error: {Error}", _netConfig.AppID, ex.Message);
-            }
-
             return result;
         }
 
