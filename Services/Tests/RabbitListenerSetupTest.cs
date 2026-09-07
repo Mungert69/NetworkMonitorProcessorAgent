@@ -140,30 +140,11 @@ namespace NetworkMonitorProcessor.Services.Tests
             }
         }
 
-        [Fact]
-        public async Task NonAlertControlMessages_RejectAnInvalidAuthKey()
-        {
-            var listener = CreateInspectableListener("configured-processor-id");
-
-            try
-            {
-                Assert.False(listener.Connect(new NetworkMonitor.Objects.ServiceMessage.ProcessorConnectObj { AuthKey = "wrong" }).Success);
-                Assert.False(listener.RemovePingInfos(new NetworkMonitor.Objects.ServiceMessage.ProcessorDataObj { AuthKey = "wrong" }).Success);
-                Assert.False((await listener.ProcessorUserEvent(new NetworkMonitor.Objects.ServiceMessage.ProcessorUserEventObj { AuthKey = "wrong" })).Success);
-                Assert.False((await listener.WakeUp(new NetworkMonitor.Objects.ServiceMessage.ProcessorConnectObj { AuthKey = "wrong" })).Success);
-            }
-            finally
-            {
-                listener.Dispose();
-            }
-        }
-
         private static InspectableRabbitListener CreateInspectableListener(string appId)
         {
             var settings = new Dictionary<string, string?>
             {
                 ["AppID"] = appId,
-                ["AuthKey"] = "expected-auth-key",
                 ["LocalSystemUrl:RabbitHostName"] = "localhost",
                 ["LocalSystemUrl:RabbitPort"] = "5672",
                 ["LocalSystemUrl:RabbitInstanceName"] = appId,

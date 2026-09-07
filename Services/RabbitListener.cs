@@ -22,7 +22,7 @@ namespace NetworkMonitor.Objects.Repository
         ResultObj AlertSent(List<int> monitorIPIDs);
         Task<ResultObj> ResetAlerts(List<int> monitorIPIDs);
         ResultObj QueueDic(ProcessorQueueDicObj queueDicObj);
-        Task<ResultObj> WakeUp(ProcessorConnectObj processorConnectObj);
+        Task<ResultObj> WakeUp();
         Task<ResultObj> ProcessorUserEvent(ProcessorUserEventObj processorUserEventObj);
         Task Shutdown();
         Task<ResultObj> Setup();
@@ -327,9 +327,9 @@ namespace NetworkMonitor.Objects.Repository
                             });
                             break;
                         case "processorWakeUp":
-                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorWakeUp", async (model, ea) =>
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorWakeUp", async (_, _) =>
                             {
-                                result = await WakeUp(ConvertToObject<ProcessorConnectObj>(model, ea));
+                                result = await WakeUp();
                             });
                             break;
                         case "processorAuthKey":
@@ -455,12 +455,6 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
 
             }
-            if (connectObj.AuthKey != _netConfig.AuthKey)
-            {
-                result.Message += "Error : AuthKey not valid.";
-                _logger.LogError(result.Message);
-                return result;
-            }
             try
             {
                 if (connectObj.NextRunInterval != 0 && connectObj.NextRunInterval != _pollingInterval.TotalMilliseconds)
@@ -544,12 +538,6 @@ namespace NetworkMonitor.Objects.Repository
                 _logger.LogError(result.Message);
                 return result;
 
-            }
-            if (processorDataObj.AuthKey != _netConfig.AuthKey)
-            {
-                result.Message += "Error : AuthKey not valid.";
-                _logger.LogError(result.Message);
-                return result;
             }
             try
             {
@@ -1375,13 +1363,6 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
 
             }
-            if (processorUserEventObj.AuthKey != _netConfig.AuthKey)
-            {
-                result.Message += "Error : AuthKey not valid.";
-                _logger.LogError(result.Message);
-                return result;
-            }
-
             try
             {
                 ResultObj connectResult = await _monitorPingProcessor.ProcessorUserEvent(processorUserEventObj);
@@ -1403,17 +1384,11 @@ namespace NetworkMonitor.Objects.Repository
         }
 
 
-        public async Task<ResultObj> WakeUp(ProcessorConnectObj? processorConnectObj)
+        public async Task<ResultObj> WakeUp()
         {
             ResultObj result = new ResultObj();
             result.Success = false;
             result.Message = " MessageAPI : WakeUp : ";
-            if (processorConnectObj == null || processorConnectObj.AuthKey != _netConfig.AuthKey)
-            {
-                result.Message += "Error : AuthKey not valid.";
-                _logger.LogError(result.Message);
-                return result;
-            }
             try
             {
                 ResultObj connectResult = await _monitorPingProcessor.WakeUp();
