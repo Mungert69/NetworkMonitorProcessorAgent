@@ -32,7 +32,7 @@ dotnet test "$PROJECT"
 PUBLISH_DIR="../_artifacts/processor/publish-$TARGET_ARCH"
 rm -rf "$PUBLISH_DIR"
 mkdir -p "$PUBLISH_DIR"
-dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --os linux --arch "$DOTNET_ARCH"
+dotnet publish "$PROJECT" -c Release -t:Rebuild -o "$PUBLISH_DIR" --os linux --arch "$DOTNET_ARCH"
 
 rm -rf ./docker-context
 mkdir -p ./docker-context
