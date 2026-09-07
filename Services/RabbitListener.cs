@@ -21,7 +21,7 @@ namespace NetworkMonitor.Objects.Repository
         ResultObj AlertFlag(List<int> monitorPingInfoIds);
         ResultObj AlertSent(List<int> monitorIPIDs);
         Task<ResultObj> ResetAlerts(List<int> monitorIPIDs);
-        ResultObj QueueDic(ProcessorQueueDicObj queueDicObj);
+        Task<ResultObj> QueueDic(ProcessorQueueDicObj queueDicObj);
         Task<ResultObj> WakeUp();
         Task<ResultObj> ProcessorUserEvent(ProcessorUserEventObj processorUserEventObj);
         Task Shutdown();
@@ -314,10 +314,9 @@ namespace NetworkMonitor.Objects.Repository
                             });
                             break;
                         case "processorQueueDic":
-                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorQueueDic", (model, ea) =>
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorQueueDic", async (model, ea) =>
                             {
-                                result = QueueDic(ConvertToObject<ProcessorQueueDicObj>(model, ea));
-                                return Task.CompletedTask;
+                                result = await QueueDic(ConvertToObject<ProcessorQueueDicObj>(model, ea));
                             });
                             break;
                         case "processorResetAlerts":
@@ -442,6 +441,19 @@ namespace NetworkMonitor.Objects.Repository
             }
             return result;
         }
+
+        private async Task<bool> ValidateBackendSignatureAsync(string operation, IBackendSignedMessage message, ResultObj result)
+        {
+            if (await _authKeySignatureVerifier.VerifyBackendMessageAsync(operation, message).ConfigureAwait(false))
+            {
+                return true;
+            }
+            result.Success = false;
+            result.Message += "Error : Backend ML-DSA signature not valid. ";
+            _logger.LogError(result.Message);
+            return false;
+        }
+
         public ResultObj Connect(ProcessorConnectObj? connectObj)
         {
             ResultObj result = new ResultObj();
@@ -569,6 +581,8 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
             }
 
+            if (!await ValidateBackendSignatureAsync("processorCommand", processorScanDataObj, result)) return result;
+
             if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
             {
                 result.Message += "Error : AuthKey not valid.";
@@ -632,6 +646,8 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
             }
 
+            if (!await ValidateBackendSignatureAsync("cancelCommand", processorScanDataObj, result)) return result;
+
             if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
             {
                 result.Message += "Error : AuthKey not valid.";
@@ -692,6 +708,8 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
             }
 
+            if (!await ValidateBackendSignatureAsync("deleteCmdProcessor", processorScanDataObj, result)) return result;
+
             if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
             {
                 result.Message += "Error : AuthKey not valid.";
@@ -739,6 +757,8 @@ namespace NetworkMonitor.Objects.Repository
                 _logger.LogError(result.Message);
                 return result;
             }
+
+            if (!await ValidateBackendSignatureAsync("getCmdProcessorHelp", processorScanDataObj, result)) return result;
 
             if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
             {
@@ -801,6 +821,8 @@ namespace NetworkMonitor.Objects.Repository
                 _logger.LogError(result.Message);
                 return result;
             }
+
+            if (!await ValidateBackendSignatureAsync("getCmdProcessorSource", processorScanDataObj, result)) return result;
 
             if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
             {
@@ -865,6 +887,8 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
             }
 
+            if (!await ValidateBackendSignatureAsync("getCmdProcessorList", processorScanDataObj, result)) return result;
+
             if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
             {
                 result.Message += "Error : AuthKey not valid.";
@@ -909,6 +933,8 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
             }
 
+            if (!await ValidateBackendSignatureAsync("getConnectList", processorScanDataObj, result)) return result;
+
             if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
             {
                 result.Message += "Error : AuthKey not valid.";
@@ -942,6 +968,8 @@ namespace NetworkMonitor.Objects.Repository
                 _logger.LogError(result.Message);
                 return result;
             }
+
+            if (!await ValidateBackendSignatureAsync("getConnectSource", processorScanDataObj, result)) return result;
 
             if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
             {
@@ -979,6 +1007,8 @@ namespace NetworkMonitor.Objects.Repository
                     return result;
                 }
 
+                if (!await ValidateBackendSignatureAsync("addConnect", processorScanDataObj, result)) return result;
+
                 if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
                 {
                     result.Message += "Error : AuthKey not valid.";
@@ -1012,6 +1042,8 @@ namespace NetworkMonitor.Objects.Repository
                     _logger.LogError(result.Message);
                     return result;
                 }
+
+                if (!await ValidateBackendSignatureAsync("deleteConnect", processorScanDataObj, result)) return result;
 
                 if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
                 {
@@ -1047,6 +1079,7 @@ namespace NetworkMonitor.Objects.Repository
                     return result;
 
                 }
+                if (!await ValidateBackendSignatureAsync("addCmdProcessor", processorScanDataObj, result)) return result;
                 if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
                 {
                     result.Success = false;
@@ -1082,6 +1115,7 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
 
             }
+            if (!await ValidateBackendSignatureAsync("processorScan", processorScanDataObj, result)) return result;
             if (processorScanDataObj.AuthKey != _netConfig.AuthKey)
             {
                 result.Success = false;
@@ -1131,6 +1165,7 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
 
             }
+            if (!await ValidateBackendSignatureAsync("processorInit", initObj, result)) return result;
             if (initObj.AuthKey != _netConfig.AuthKey)
             {
                 result.Success = false;
@@ -1257,7 +1292,7 @@ namespace NetworkMonitor.Objects.Repository
             }
             return result;
         }
-        public ResultObj QueueDic(ProcessorQueueDicObj? queueDicObj)
+        public async Task<ResultObj> QueueDic(ProcessorQueueDicObj? queueDicObj)
         {
             ResultObj result = new ResultObj();
             result.Success = false;
@@ -1270,6 +1305,7 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
 
             }
+            if (!await ValidateBackendSignatureAsync("processorQueueDic", queueDicObj, result)) return result;
             if (queueDicObj.AuthKey != _netConfig.AuthKey)
             {
                 result.Success = false;
@@ -1288,7 +1324,7 @@ namespace NetworkMonitor.Objects.Repository
                 {
                     var processorUserEventObj = new ProcessorUserEventObj();
                     processorUserEventObj.IsHostsAdded = true;
-                    _monitorPingProcessor.ProcessorUserEvent(processorUserEventObj);
+                    await _monitorPingProcessor.ProcessorUserEvent(processorUserEventObj);
                 }
                 if (result.Success == true)
                     _logger.LogInformation(result.Message);

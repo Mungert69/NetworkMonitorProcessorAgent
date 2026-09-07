@@ -12,7 +12,7 @@ using NetworkMonitor.Objects.ServiceMessage;
 namespace NetworkMonitor.Processor.Services;
 
 /// <summary>
-/// Verifies that an AuthKey update was signed by NetworkMonitorData.
+/// Verifies ML-DSA signatures from trusted backend services.
 /// The public key is deliberately compiled into every processor build: it is a
 /// trust anchor, not a deployment secret, and does not depend on a writable
 /// mobile asset directory or a Docker volume.
@@ -20,12 +20,13 @@ namespace NetworkMonitor.Processor.Services;
 public interface IAuthKeySignatureVerifier
 {
     Task<bool> VerifyAsync(ProcessorInitObj processorInitObj, CancellationToken cancellationToken = default);
+    Task<bool> VerifyBackendMessageAsync(string operation, IBackendSignedMessage message, CancellationToken cancellationToken = default);
 }
 
 public sealed class AuthKeySignatureVerifier : IAuthKeySignatureVerifier
 {
-    // ML-DSA-65 public key for the permanent NetworkMonitorData AuthKey signer.
-    // This must be changed only if the Data signing key is intentionally replaced.
+    // ML-DSA-65 public key for the permanent backend signer shared by Data and Service.
+    // This must be changed only if that signing key is intentionally replaced.
     private const string DataSigningPublicKeyPem = """
 -----BEGIN PUBLIC KEY-----
 MIIHsjALBglghkgBZQMEAxIDggehAC72W31Go4L6lTEEBjJeYxl0qFnyHie5NeDQ
@@ -141,6 +142,59 @@ j9/kYBQv
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "AuthKey signature verification could not be completed.");
+            return false;
+        }
+        finally
+        {
+            DeleteTemporaryFile(publicKeyPath);
+            DeleteTemporaryFile(payloadPath);
+            DeleteTemporaryFile(signaturePath);
+        }
+    }
+
+    public Task<bool> VerifyBackendMessageAsync(string operation, IBackendSignedMessage message, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(message.BackendSignature)) return Task.FromResult(false);
+        return VerifyBackendPayloadAsync(operation, message, cancellationToken);
+    }
+
+    private async Task<bool> VerifyBackendPayloadAsync(string operation, IBackendSignedMessage message, CancellationToken cancellationToken)
+    {
+        byte[] signature;
+        try { signature = Convert.FromBase64String(message.BackendSignature); }
+        catch (FormatException) { return false; }
+
+        var temporaryPrefix = Path.Combine(Path.GetTempPath(), $"networkmonitor-backend-{Guid.NewGuid():N}");
+        var publicKeyPath = temporaryPrefix + ".pub.pem";
+        var payloadPath = temporaryPrefix + ".payload";
+        var signaturePath = temporaryPrefix + ".sig";
+        try
+        {
+            await File.WriteAllTextAsync(publicKeyPath, DataSigningPublicKeyPem, Encoding.ASCII, cancellationToken).ConfigureAwait(false);
+            await File.WriteAllBytesAsync(payloadPath, BackendMessageSignaturePayload.Create(operation, _netConfig.AppID, message), cancellationToken).ConfigureAwait(false);
+            await File.WriteAllBytesAsync(signaturePath, signature, cancellationToken).ConfigureAwait(false);
+
+            var (opensslPath, workingDirectory, providerPath) = GetOpenSslPaths();
+            var arguments = string.Join(' ', new[]
+            {
+                "pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", Quote(publicKeyPath),
+                "-in", Quote(payloadPath), "-sigfile", Quote(signaturePath), "-provider", "default"
+            });
+            var environment = new Dictionary<string, string>
+            {
+                ["NM_CLOSE_STDIN"] = "true",
+                ["OPENSSL_MODULES"] = providerPath
+            };
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) environment["LD_LIBRARY_PATH"] = $"{providerPath}:{workingDirectory}";
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            var output = await _runner.RunAsync(opensslPath, arguments, workingDirectory, environment, timeout.Token).ConfigureAwait(false);
+            return output.Contains("Signature Verified Successfully", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Backend signature verification could not be completed for {Operation}.", operation);
             return false;
         }
         finally
