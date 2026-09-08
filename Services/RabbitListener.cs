@@ -278,6 +278,7 @@ namespace NetworkMonitor.Objects.Repository
                         operation),
                     UseExplicitQueueName = true,
                     IsOptional = true,
+                    DeclareExchange = false,
                     RoutingKeys = new List<string>
                     {
                         ProcessorRabbitTopology.BuildRoutingKey(_netConfig.AppID, operation)

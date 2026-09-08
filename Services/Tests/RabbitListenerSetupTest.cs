@@ -129,6 +129,7 @@ namespace NetworkMonitorProcessor.Services.Tests
                         obj.QueueName);
                     Assert.True(obj.UseExplicitQueueName);
                     Assert.True(obj.IsOptional);
+                    Assert.False(obj.DeclareExchange);
                     Assert.Single(obj.RoutingKeys);
                     Assert.StartsWith("configured-processor-id.", obj.RoutingKeys[0]);
                 });
