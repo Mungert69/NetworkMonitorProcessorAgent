@@ -15,7 +15,11 @@
    <ContainerEntrypoint>/app/entrypoint.sh</ContainerEntrypoint>
    <ContainerUser>root</ContainerUser>
  <ContainerInitializationCommand>chmod +x /app/entrypoint.sh</ContainerInitializationCommand>
- 
+
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)'=='Release' AND '$(_IsPublishing)'=='true'">
+    <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
 
   <ItemGroup>
