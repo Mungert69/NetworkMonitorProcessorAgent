@@ -260,6 +260,13 @@ namespace NetworkMonitor.Objects.Repository
 
             if (_netConfig.RabbitTopologyVersion == ProcessorRabbitTopology.Version)
             {
+                if (!ProcessorRabbitTopology.IsValidRoutingId(_netConfig.AppID))
+                {
+                    _logger.LogWarning(
+                        "RabbitMQ v2 topology cannot be attempted because AppID '{AppID}' is not a valid topic routing ID; legacy consumers remain active.",
+                        _netConfig.AppID);
+                    return;
+                }
                 var v2Objects = _rabbitMQObjs.Select(legacyObj =>
                 {
                     string operation = legacyObj.FuncName;
