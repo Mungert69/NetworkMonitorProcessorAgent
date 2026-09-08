@@ -10,6 +10,7 @@ using System.Threading;
 using System.Linq;
 using NetworkMonitor.Utils;
 using NetworkMonitor.Utils.Helpers;
+using NetworkMonitor.Objects.Repository.Helpers;
 using Microsoft.Extensions.Logging;
 namespace NetworkMonitor.Objects.Repository
 {
@@ -257,6 +258,30 @@ namespace NetworkMonitor.Objects.Repository
                 MessageTimeout = 120000
             });
 
+            if (_netConfig.RabbitTopologyVersion == ProcessorRabbitTopology.Version)
+            {
+                var v2Objects = _rabbitMQObjs.Select(legacyObj =>
+                {
+                    string operation = legacyObj.FuncName;
+                    return new RabbitMQObj
+                    {
+                    ExchangeName = ProcessorRabbitTopology.CommandsExchange,
+                    QueueName = ProcessorRabbitTopology.BuildQueueName(
+                        _netConfig.AppID,
+                        operation),
+                    UseExplicitQueueName = true,
+                    IsOptional = true,
+                    RoutingKeys = new List<string>
+                    {
+                        ProcessorRabbitTopology.BuildRoutingKey(_netConfig.AppID, operation)
+                    },
+                    Type = ExchangeType.Topic,
+                    FuncName = operation,
+                    MessageTimeout = legacyObj.MessageTimeout
+                    };
+                }).ToList();
+                _rabbitMQObjs.AddRange(v2Objects);
+            }
 
         }
         protected override async Task<ResultObj> DeclareConsumers()
@@ -266,8 +291,13 @@ namespace NetworkMonitor.Objects.Repository
             {
                 await Parallel.ForEachAsync(_rabbitMQObjs, async (rabbitMQObj, cancellationToken) =>
                 {
-                    if (rabbitMQObj.ConnectChannel == null)
+                    if (rabbitMQObj.ConnectChannel == null || !rabbitMQObj.ConnectChannel.IsOpen)
                     {
+                        if (!rabbitMQObj.IsOptional)
+                        {
+                            throw new InvalidOperationException(
+                                $"Mandatory RabbitMQ channel for {rabbitMQObj.ExchangeName} is unavailable.");
+                        }
                         return;
                     }
 
@@ -429,6 +459,18 @@ namespace NetworkMonitor.Objects.Repository
                             break;
                     }
                 });
+                bool v2Requested = _netConfig.RabbitTopologyVersion == ProcessorRabbitTopology.Version;
+                bool v2Ready = v2Requested && _rabbitMQObjs
+                    .Where(obj => obj.IsOptional)
+                    .All(obj => obj.ConnectChannel?.IsOpen == true && obj.Consumer != null);
+                _netConfig.ActiveRabbitTopologyVersion = v2Ready
+                    ? ProcessorRabbitTopology.Version
+                    : ProcessorRabbitTopology.LegacyVersion;
+                if (v2Requested && !v2Ready)
+                {
+                    _logger.LogWarning(
+                        "RabbitMQ v2 topology is unavailable with the current credentials; legacy consumers remain active.");
+                }
                 result.Success = true;
                 result.Message += " Success : Declared all consumers ";
             }

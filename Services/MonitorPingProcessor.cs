@@ -128,7 +128,7 @@ namespace NetworkMonitor.Processor.Services
             try
             {
                 _logger.LogInformation(" Sending ProcessorReady = false");
-                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, false);
+                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, false, _netConfig.ActiveRabbitTopologyVersion);
                 _logger.LogInformation(" Success : Published event ProcessorItitObj.IsProcessorReady = false");
             }
             catch (Exception e)
@@ -490,7 +490,7 @@ namespace NetworkMonitor.Processor.Services
             finally
             {
                 // publish readiness based on success
-                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, result.Success);
+                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, result.Success, _netConfig.ActiveRabbitTopologyVersion);
             }
 
             try
@@ -632,7 +632,7 @@ namespace NetworkMonitor.Processor.Services
             LogMemoryTelemetryFromProcessorLoop();
 
             _logger.LogDebug(" ProcessorConnectObj : {Json}", JsonUtils.WriteJsonObjectToString(connectObj));
-            await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, false);
+            await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, false, _netConfig.ActiveRabbitTopologyVersion);
 
             result.Success = false;
             result.Message = " SERVICE : MonitorPingProcessor.Connect() ";
@@ -646,7 +646,7 @@ namespace NetworkMonitor.Processor.Services
                 _processorStates.IsConnectRunning = false;
                 _processorStates.IsConnectState = ConnectState.Error;
                 _processorStates.ConnectRunningMessage = result.Message;
-                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true);
+                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
                 return result;
             }
 
@@ -677,7 +677,7 @@ namespace NetworkMonitor.Processor.Services
                             _fileRepo,
                             _netConfig.AuthKey);
 
-                        await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true);
+                        await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
                     }
                     catch (Exception e)
                     {
@@ -765,7 +765,7 @@ namespace NetworkMonitor.Processor.Services
                         _netConfig.AuthKey);
                 }
 
-                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true);
+                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
             }
 
             var timeTakenInnerInt = (int)timerInner.Elapsed.TotalMilliseconds;
@@ -907,7 +907,7 @@ namespace NetworkMonitor.Processor.Services
                 }
                 else
                 {
-                    await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true);
+                    await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
                     result.Message += "Received WakeUp so Published event processorReady = true";
                     result.Success = true;
                 }

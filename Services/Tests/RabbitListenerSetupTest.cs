@@ -7,6 +7,7 @@ using NetworkMonitor.Processor.Services;
 using Xunit;
 using System.Threading.Tasks;
 using System.Collections.Generic;
+using System.Linq;
 using NetworkMonitor.Objects;
 using NetworkMonitor.Objects.Repository.Helpers;
 
@@ -102,6 +103,46 @@ namespace NetworkMonitorProcessor.Services.Tests
         }
 
         [Fact]
+        public void RabbitListener_CreatesV2QueuesOnSharedTopicExchange_WhenEnabled()
+        {
+            var listener = CreateInspectableListener(
+                "configured-processor-id",
+                ProcessorRabbitTopology.Version);
+
+            try
+            {
+                var rabbitMQObjs = listener.InitializeRabbitMQObjs();
+
+                Assert.Equal(44, rabbitMQObjs.Count);
+                var legacyObjs = rabbitMQObjs.Where(obj => !obj.IsOptional).ToList();
+                var v2Objs = rabbitMQObjs.Where(obj => obj.IsOptional).ToList();
+                Assert.Equal(22, legacyObjs.Count);
+                Assert.Contains(legacyObjs, obj =>
+                    obj.ExchangeName == "processorCommandconfigured-processor-id");
+                Assert.Equal(22, v2Objs.Count);
+                Assert.All(v2Objs, obj =>
+                {
+                    Assert.Equal(ProcessorRabbitTopology.CommandsExchange, obj.ExchangeName);
+                    Assert.Equal(RabbitMQ.Client.ExchangeType.Topic, obj.Type);
+                    Assert.StartsWith(
+                        "monitorProcessor.queue.configured-processor-id.",
+                        obj.QueueName);
+                    Assert.True(obj.UseExplicitQueueName);
+                    Assert.True(obj.IsOptional);
+                    Assert.Single(obj.RoutingKeys);
+                    Assert.StartsWith("configured-processor-id.", obj.RoutingKeys[0]);
+                });
+                Assert.Contains(v2Objs, obj =>
+                    obj.QueueName == "monitorProcessor.queue.configured-processor-id.processorCommand" &&
+                    obj.RoutingKeys[0] == "configured-processor-id.processorCommand");
+            }
+            finally
+            {
+                listener.Dispose();
+            }
+        }
+
+        [Fact]
         public async Task SetAuthKey_RejectsAnUpdateWhoseSignatureDoesNotVerify()
         {
             var settings = new Dictionary<string, string?> { ["AppID"] = "configured-processor-id" };
@@ -140,11 +181,14 @@ namespace NetworkMonitorProcessor.Services.Tests
             }
         }
 
-        private static InspectableRabbitListener CreateInspectableListener(string appId)
+        private static InspectableRabbitListener CreateInspectableListener(
+            string appId,
+            int topologyVersion = ProcessorRabbitTopology.LegacyVersion)
         {
             var settings = new Dictionary<string, string?>
             {
                 ["AppID"] = appId,
+                ["RabbitTopologyVersion"] = topologyVersion.ToString(),
                 ["LocalSystemUrl:RabbitHostName"] = "localhost",
                 ["LocalSystemUrl:RabbitPort"] = "5672",
                 ["LocalSystemUrl:RabbitInstanceName"] = appId,
