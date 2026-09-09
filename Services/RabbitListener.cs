@@ -494,7 +494,8 @@ namespace NetworkMonitor.Objects.Repository
 
         private async Task<bool> ValidateBackendSignatureAsync(string operation, IBackendSignedMessage message, ResultObj result)
         {
-            if (await _authKeySignatureVerifier.VerifyBackendMessageAsync(operation, message).ConfigureAwait(false))
+            if (MessageSecurityPolicyRegistry.Requires(operation, _netConfig.AppID, MessageProtection.MlDsa) &&
+                await _authKeySignatureVerifier.VerifyBackendMessageAsync(operation, message).ConfigureAwait(false))
             {
                 return true;
             }
