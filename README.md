@@ -17,6 +17,15 @@ checks via `MonitorPingProcessor` while handling ad-hoc commands through
 - Builds `INetConnect` instances through `ConnectFactory`.
 - Runs continuous monitoring and responds to `processorCommand` messages.
 
+## Message security
+
+Agent command/control routes use the shared ML-DSA policy and verify with the backend
+public key. `processorAuthKey` has its dedicated AuthKey ML-DSA verifier. Agent-facing
+operations are not protected with the shared backend HMAC key, because possession of a
+shared HMAC key would allow an agent to forge backend messages. See the shared
+[RabbitMQ security policy](../NetworkMonitorLib/Objects/Repository/README.md) before
+adding or changing an operation.
+
 ## Dynamic connect management
 The agent exposes connect management exchanges:
 - `addConnect`, `deleteConnect`
