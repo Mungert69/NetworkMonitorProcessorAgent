@@ -164,7 +164,10 @@ public sealed class AuthKeySignatureVerifier : IAuthKeySignatureVerifier
     {
         if (!string.IsNullOrWhiteSpace(_netConfig.NativeLibDir))
         {
-            return (Path.Combine(_netConfig.NativeLibDir, "libopenssl_exec.so"), _netConfig.NativeLibDir, _netConfig.NativeLibDir);
+            var workingDirectory = !string.IsNullOrWhiteSpace(_netConfig.CommandPath)
+                ? _netConfig.CommandPath
+                : _netConfig.NativeLibDir;
+            return (Path.Combine(_netConfig.NativeLibDir, "libopenssl_exec.so"), workingDirectory, _netConfig.NativeLibDir);
         }
 
         var executableName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "openssl.exe" : "openssl";
