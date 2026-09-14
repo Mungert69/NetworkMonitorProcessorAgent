@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using NetworkMonitor.Connection;
+using NetworkMonitor.Objects.Repository.Helpers;
 using NetworkMonitor.Objects.ServiceMessage;
 
 namespace NetworkMonitor.Processor.Services;
@@ -126,7 +127,10 @@ public sealed class AuthKeySignatureVerifier : IAuthKeySignatureVerifier
         try
         {
             await File.WriteAllTextAsync(publicKeyPath, DataSigningPublicKeyPem, Encoding.ASCII, cancellationToken).ConfigureAwait(false);
-            await File.WriteAllBytesAsync(payloadPath, BackendMessageSignaturePayload.Create(operation, _netConfig.AppID, message), cancellationToken).ConfigureAwait(false);
+            await File.WriteAllBytesAsync(payloadPath, BackendMessageSignaturePayload.Create(
+                operation,
+                ProcessorRabbitTopology.GetRoutingId(_netConfig.AppID),
+                message), cancellationToken).ConfigureAwait(false);
             await File.WriteAllBytesAsync(signaturePath, signature, cancellationToken).ConfigureAwait(false);
 
             var (opensslPath, workingDirectory, providerPath) = GetOpenSslPaths();

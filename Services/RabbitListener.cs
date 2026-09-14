@@ -260,13 +260,7 @@ namespace NetworkMonitor.Objects.Repository
 
             if (_netConfig.RabbitTopologyVersion == ProcessorRabbitTopology.Version)
             {
-                if (!ProcessorRabbitTopology.IsValidRoutingId(_netConfig.AppID))
-                {
-                    _logger.LogWarning(
-                        "RabbitMQ v2 topology cannot be attempted because AppID '{AppID}' is not a valid topic routing ID; legacy consumers remain active.",
-                        _netConfig.AppID);
-                    return;
-                }
+                string processorRoutingId = ProcessorRabbitTopology.GetRoutingId(_netConfig.AppID);
                 var v2Objects = _rabbitMQObjs.Select(legacyObj =>
                 {
                     string operation = legacyObj.FuncName;
@@ -274,14 +268,14 @@ namespace NetworkMonitor.Objects.Repository
                     {
                     ExchangeName = ProcessorRabbitTopology.CommandsExchange,
                     QueueName = ProcessorRabbitTopology.BuildQueueName(
-                        _netConfig.AppID,
+                        processorRoutingId,
                         operation),
                     UseExplicitQueueName = true,
                     IsOptional = true,
                     DeclareExchange = false,
                     RoutingKeys = new List<string>
                     {
-                        ProcessorRabbitTopology.BuildRoutingKey(_netConfig.AppID, operation)
+                        ProcessorRabbitTopology.BuildRoutingKey(processorRoutingId, operation)
                     },
                     Type = ExchangeType.Topic,
                     FuncName = operation,
@@ -468,9 +462,9 @@ namespace NetworkMonitor.Objects.Repository
                     }
                 });
                 bool v2Requested = _netConfig.RabbitTopologyVersion == ProcessorRabbitTopology.Version;
-                bool v2Ready = v2Requested && _rabbitMQObjs
-                    .Where(obj => obj.IsOptional)
-                    .All(obj => obj.ConnectChannel?.IsOpen == true && obj.Consumer != null);
+                var v2Objects = _rabbitMQObjs.Where(obj => obj.IsOptional).ToList();
+                bool v2Ready = v2Requested && v2Objects.Count > 0 &&
+                    v2Objects.All(obj => obj.ConnectChannel?.IsOpen == true && obj.Consumer != null);
                 _netConfig.ActiveRabbitTopologyVersion = v2Ready
                     ? ProcessorRabbitTopology.Version
                     : ProcessorRabbitTopology.LegacyVersion;

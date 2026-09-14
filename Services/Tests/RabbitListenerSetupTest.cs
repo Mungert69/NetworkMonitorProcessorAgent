@@ -105,8 +105,10 @@ namespace NetworkMonitorProcessor.Services.Tests
         [Fact]
         public void RabbitListener_CreatesV2QueuesOnSharedTopicExchange_WhenEnabled()
         {
+            const string appId = "processor@example.com-workstation";
+            string routingId = ProcessorRabbitTopology.GetRoutingId(appId);
             var listener = CreateInspectableListener(
-                "configured-processor-id",
+                appId,
                 ProcessorRabbitTopology.Version);
 
             try
@@ -118,24 +120,24 @@ namespace NetworkMonitorProcessor.Services.Tests
                 var v2Objs = rabbitMQObjs.Where(obj => obj.IsOptional).ToList();
                 Assert.Equal(22, legacyObjs.Count);
                 Assert.Contains(legacyObjs, obj =>
-                    obj.ExchangeName == "processorCommandconfigured-processor-id");
+                    obj.ExchangeName == "processorCommand" + appId);
                 Assert.Equal(22, v2Objs.Count);
                 Assert.All(v2Objs, obj =>
                 {
                     Assert.Equal(ProcessorRabbitTopology.CommandsExchange, obj.ExchangeName);
                     Assert.Equal(RabbitMQ.Client.ExchangeType.Topic, obj.Type);
                     Assert.StartsWith(
-                        "monitorProcessor.queue.configured-processor-id.",
+                        "monitorProcessor.queue." + routingId + ".",
                         obj.QueueName);
                     Assert.True(obj.UseExplicitQueueName);
                     Assert.True(obj.IsOptional);
                     Assert.False(obj.DeclareExchange);
                     Assert.Single(obj.RoutingKeys);
-                    Assert.StartsWith("configured-processor-id.", obj.RoutingKeys[0]);
+                    Assert.StartsWith(routingId + ".", obj.RoutingKeys[0]);
                 });
                 Assert.Contains(v2Objs, obj =>
-                    obj.QueueName == "monitorProcessor.queue.configured-processor-id.processorCommand" &&
-                    obj.RoutingKeys[0] == "configured-processor-id.processorCommand");
+                    obj.QueueName == "monitorProcessor.queue." + routingId + ".processorCommand" &&
+                    obj.RoutingKeys[0] == routingId + ".processorCommand");
             }
             finally
             {
