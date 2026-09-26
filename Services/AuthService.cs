@@ -404,6 +404,7 @@ namespace NetworkMonitor.Processor.Services
                         EndPointTypeFactory.ApplyPlatformCapabilityPolicy(_netConfig, _netConfig.OSPlatform, _logger);
 
                         var processorObj = new ProcessorObj();
+                        processorObj.IsQuantumCapable = _netConfig.IsQuantumCapable;
                         processorObj.Location = userInfo.Email + "-" + appNameStr + machineName;
                         processorObj.AppID = newAppID;
                         processorObj.Owner = userInfo.UserID;
