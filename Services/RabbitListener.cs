@@ -495,7 +495,8 @@ namespace NetworkMonitor.Objects.Repository
             }
             result.Success = false;
             result.Message += "Error : Backend ML-DSA signature not valid. ";
-            _logger.LogError(result.Message);
+            _logger.LogError("{Message} Operation: {Operation}; payload type: {PayloadType}; signature present: {SignaturePresent}.",
+                result.Message, operation, message.GetType().Name, !string.IsNullOrWhiteSpace(message.BackendSignature));
             return false;
         }
 
