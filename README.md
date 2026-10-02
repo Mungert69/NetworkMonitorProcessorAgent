@@ -39,6 +39,16 @@ dotnet restore
 dotnet run --project NetworkMonitorProcessor-debian12.csproj
 ```
 
+## Processor platform type
+
+Published builds embed a `ProcessorPType` assembly value and report it as
+`ProcessorObj.PType` when registering. The Android and Windows projects default
+to `Android` and `Windows`. The Linux project maps `linux-x64` to
+`Linux-amd64` and `linux-arm64` to `Linux-arm64`; a local Linux build without a
+RID reports the generic value `Linux`. Build pipelines can override the value
+with `-p:ProcessorPType=<canonical-type>`. Older builds without this metadata
+continue to report a blank type.
+
 ## Related projects
 - `NetworkMonitorLib` for command processors and shared objects.
 - `NetworkMonitorService` for API orchestration and processor routing.

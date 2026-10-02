@@ -11,12 +11,19 @@
     <ContainerImageTag>2.4.2</ContainerImageTag>
     <StartupObject>NetworkMonitor.Processor.Program</StartupObject>
       <IsPublishable>true</IsPublishable>
+    <ProcessorPType Condition="'$(ProcessorPType)' == '' and '$(RuntimeIdentifier)' == 'linux-x64'">Linux-amd64</ProcessorPType>
+    <ProcessorPType Condition="'$(ProcessorPType)' == '' and '$(RuntimeIdentifier)' == 'linux-arm64'">Linux-arm64</ProcessorPType>
+    <ProcessorPType Condition="'$(ProcessorPType)' == ''">Linux</ProcessorPType>
   <EnableSdkContainerSupport>true</EnableSdkContainerSupport>
    <ContainerEntrypoint>/app/entrypoint.sh</ContainerEntrypoint>
    <ContainerUser>root</ContainerUser>
  <ContainerInitializationCommand>chmod +x /app/entrypoint.sh</ContainerInitializationCommand>
 
   </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="NetworkMonitor.Processor.PType" Value="$(ProcessorPType)" />
+  </ItemGroup>
 
   <PropertyGroup Condition="'$(Configuration)'=='Release' AND '$(_IsPublishing)'=='true'">
     <PublishReadyToRun>true</PublishReadyToRun>

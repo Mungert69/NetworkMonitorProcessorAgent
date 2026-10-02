@@ -107,6 +107,9 @@ namespace NetworkMonitor.Processor
             }
 
             var netConfig = new NetConnectConfig(config, appDataDirectory);
+            netConfig.PType = ProcessorBuildMetadata.ReadPType(typeof(Program).Assembly);
+            logger.LogInformation("Processor build type: {PType}",
+                string.IsNullOrEmpty(netConfig.PType) ? "unspecified" : netConfig.PType);
             netConfig.OSPlatform = ResolveOSPlatform();
             var fileRepo = new FileRepo(true, stateDirectory);
             var protectedConfigManager = new ProtectedConfigManager(config, envStore, fileRepo, loggerFactory.CreateLogger<ProtectedConfigManager>());
