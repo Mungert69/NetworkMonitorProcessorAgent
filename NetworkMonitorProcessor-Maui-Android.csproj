@@ -4,6 +4,7 @@
 
     <TargetFramework>net10.0-android</TargetFramework>
     <RootNamespace>NetworkMonitor.Processor</RootNamespace>
+    <ProcessorPType Condition="'$(ProcessorPType)' == ''">Android</ProcessorPType>
             
     <Nullable>enable</Nullable>
       <DefineConstants>NetworkMonitorProcessor</DefineConstants>
@@ -11,6 +12,10 @@
       <AndroidSdkDirectory>/usr/lib/android-sdk</AndroidSdkDirectory>
               
   </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="NetworkMonitor.Processor.PType" Value="$(ProcessorPType)" />
+  </ItemGroup>
 
 
 <PropertyGroup>

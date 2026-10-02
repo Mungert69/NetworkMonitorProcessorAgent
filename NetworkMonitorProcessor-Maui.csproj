@@ -3,10 +3,15 @@
     <PropertyGroup>
 
         <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+        <ProcessorPType Condition="'$(ProcessorPType)' == ''">Windows</ProcessorPType>
 
         <Nullable>enable</Nullable>
         <DefineConstants>NetworkMonitorProcessor; WINDOWS</DefineConstants>
     </PropertyGroup>
+
+    <ItemGroup>
+        <AssemblyMetadata Include="NetworkMonitor.Processor.PType" Value="$(ProcessorPType)" />
+    </ItemGroup>
 
 <PropertyGroup>
   <DefaultItemExcludes>$(DefaultItemExcludes);openssl\**\*</DefaultItemExcludes>

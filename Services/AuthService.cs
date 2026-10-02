@@ -405,6 +405,7 @@ namespace NetworkMonitor.Processor.Services
 
                         var processorObj = new ProcessorObj();
                         processorObj.IsQuantumCapable = _netConfig.IsQuantumCapable;
+                        processorObj.PType = _netConfig.PType;
                         processorObj.Location = userInfo.Email + "-" + appNameStr + machineName;
                         processorObj.AppID = newAppID;
                         processorObj.Owner = userInfo.UserID;
