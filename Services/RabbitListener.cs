@@ -1223,6 +1223,7 @@ namespace NetworkMonitor.Objects.Repository
             try
             {
                 await _monitorPingProcessor.Init(initObj);
+                await _connectProvider.PublishMeasurementCatalogue();
                 result.Message += " Finished Processor.Init . ";
                 result.Success = true;
                 _logger.LogInformation(result.Message);
