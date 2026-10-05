@@ -19,6 +19,27 @@ public class MonitorPingCollectionTest
     }
 
     [Fact]
+    public void LimitBreachRemainsSuccessfulAndLatchedAcrossNormalReadings()
+    {
+        var collection = CreateCollection(out _);
+        collection.MeasurementResolver = _ => new NetworkMonitor.Connection.EndpointMeasurementMetadata(Unit: "A", Scale: .1, Offset: -3276.8);
+        var host = new MonitorPingInfo { MonitorIPID = 1, LowThreshold = -1, RoundTripTimeMinimum = 65534 };
+        collection.MonitorPingInfos.TryAdd(1, host);
+        collection.Merge(new MPIConnect { IsUp = true, PingInfo = new PingInfo { ID = 1, RoundTripTime = 32757 } }, 1);
+        var breach = host.MeasurementBreach;
+        Assert.NotNull(breach);
+        Assert.Equal("low", breach.Direction);
+        Assert.True(host.MonitorStatus.IsUp);
+        Assert.Equal(0, host.PacketsLost);
+        Assert.Equal(0, host.MonitorStatus.DownCount);
+        Assert.Equal((ushort?)32757, Assert.Single(collection.PingInfos).Value.RoundTripTime);
+        collection.Merge(new MPIConnect { IsUp = true, PingInfo = new PingInfo { ID = 2, RoundTripTime = 32768 } }, 1);
+        Assert.Same(breach, host.MeasurementBreach);
+        collection.FillPingInfo(host, new MonitorIP { ID = 1, LowThreshold = null });
+        Assert.Null(host.MeasurementBreach);
+    }
+
+    [Fact]
     public void SetVars_SetsAppIDAndPingParams()
     {
         var collection = CreateCollection(out _);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System;
 using NetworkMonitor.Objects;
+using NetworkMonitor.Connection;
 using NetworkMonitor.Utils;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +13,7 @@ namespace NetworkMonitor.Processor.Services
     public class MonitorPingCollection
     {
         private readonly ILogger _logger;
+        public Func<int, EndpointMeasurementMetadata>? MeasurementResolver { get; set; }
         private string _appID = "";
         private SemaphoreSlim _localLock = new SemaphoreSlim(1);
         private PingParams _pingParams = new PingParams();
@@ -110,6 +112,12 @@ namespace NetworkMonitor.Processor.Services
                 if (mpiConnect.IsUp)
                 {
                     ushort RoundTrip = (ushort)mpiConnect.PingInfo.RoundTripTime!;
+                    if (mergeMonitorPingInfo.MeasurementBreach == null &&
+                        (mergeMonitorPingInfo.LowThreshold.HasValue || mergeMonitorPingInfo.HighThreshold.HasValue) &&
+                        MeasurementResolver != null)
+                        mergeMonitorPingInfo.MeasurementBreach = MeasurementAlertLimits.Evaluate(RoundTrip,
+                            MeasurementResolver(monitorIPID), mergeMonitorPingInfo.LowThreshold,
+                            mergeMonitorPingInfo.HighThreshold, mpiConnect.EventTime);
                     mergeMonitorPingInfo.PacketsRecieved++;
                     mergeMonitorPingInfo.RoundTripTimeTotal += (int)mpiConnect.PingInfo.RoundTripTime;
                     if (mergeMonitorPingInfo.RoundTripTimeMaximum < RoundTrip)
@@ -384,6 +392,12 @@ namespace NetworkMonitor.Processor.Services
         }
         public void FillPingInfo(MonitorPingInfo monitorPingInfo, MonitorIP monIP)
         {
+            if (monitorPingInfo.LowThreshold != monIP.LowThreshold || monitorPingInfo.HighThreshold != monIP.HighThreshold
+                || monitorPingInfo.EndPointType != monIP.EndPointType || monitorPingInfo.Args != monIP.Args
+                || monitorPingInfo.Username != monIP.Username)
+                monitorPingInfo.MeasurementBreach = null;
+            monitorPingInfo.LowThreshold = monIP.LowThreshold;
+            monitorPingInfo.HighThreshold = monIP.HighThreshold;
             monitorPingInfo.MonitorIPID = monIP.ID;
             monitorPingInfo.UserID = monIP.UserID; ;
             monitorPingInfo.ID = monIP.ID;

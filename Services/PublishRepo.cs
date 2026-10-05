@@ -99,6 +99,7 @@ namespace NetworkMonitor.Objects.Repository
                         //pingInfos.AddRange(f.PingInfos.ToList());
                         var monitorStatusAlert = new MonitorStatusAlert();
                         monitorStatusAlert.ID = f.MonitorIPID;
+                        monitorStatusAlert.MeasurementBreach = f.MeasurementBreach;
                         monitorStatusAlert.AppID = appID;
                         monitorStatusAlert.Address = f.Address;
                         monitorStatusAlert.AlertFlag = f.MonitorStatus.AlertFlag;

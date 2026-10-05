@@ -67,7 +67,7 @@ namespace NetworkMonitor.Processor.Services
                 AppID, systemUrl.RabbitInstanceName, systemUrl.RabbitHostName, systemUrl.RabbitPort);
 
             _netConnectCollection = new NetConnectCollection(_logger, _netConfig, connectFactory);
-            _monitorPingCollection = new MonitorPingCollection(_logger);
+            _monitorPingCollection = new MonitorPingCollection(_logger) { MeasurementResolver = _netConnectCollection.ResolveMeasurement };
             _monitorPingInfoView = monitorPingInfoView;
 
             _processorStates = processorStates;
@@ -875,6 +875,7 @@ namespace NetworkMonitor.Processor.Services
                         _netConnectCollection.ResetSiteHash(updateMonitorPingInfo.MonitorIPID);
                         updateMonitorPingInfo.SiteHash = null;
                     }
+                    updateMonitorPingInfo.MeasurementBreach = null;
                     updateMonitorPingInfo.MonitorStatus.AlertFlag = false;
                     updateMonitorPingInfo.MonitorStatus.AlertSent = false;
                     updateMonitorPingInfo.IsDirtyDownCount = true;
@@ -983,6 +984,7 @@ namespace NetworkMonitor.Processor.Services
                             _logger.LogInformation(" Adding SwapMonitorPingInfo with ID {Id} AppID {AppID}", monitorPingInfo.ID, _netConfig.AppID);
                         }
 
+                        _monitorPingCollection.FillPingInfo(monitorPingInfo, monIP);
                         if (!_monitorPingCollection.MonitorPingInfos.TryAdd(monitorPingInfo.MonitorIPID, monitorPingInfo))
                         {
                             _logger.LogError(" Error : Failed to add MonitorPingInfo with ID {Id} to MonitorPingCollection. ", monitorPingInfo.ID);
