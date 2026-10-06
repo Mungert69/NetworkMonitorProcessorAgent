@@ -82,7 +82,14 @@ namespace NetworkMonitor.Processor.Services
             var monitorPingInfos = new List<MonitorPingInfo>();
             foreach (var kv in _monitorPingCollection.MonitorPingInfos.ToList())
             {
-                var mpi = kv.Value;
+                // Keep the UI snapshot separate from the encoded processor data.
+                var mpi = new MonitorPingInfo(kv.Value);
+                var measurement = _netConnectCollection.FindMeasurement(mpi.MonitorIPID)
+                    ?? EndpointMeasurementDefaults.Get(mpi.EndPointType,
+                        string.IsNullOrWhiteSpace(mpi.Args) ? mpi.Username : mpi.Args);
+                mpi.Unit = measurement.Unit;
+                mpi.Scale = measurement.Scale;
+                mpi.Offset = measurement.Offset;
                 mpi.PingInfos = new List<PingInfo>();
                 monitorPingInfos.Add(mpi);
             }
