@@ -100,6 +100,7 @@ namespace NetworkMonitor.Processor.Services
         public async Task OnStoppingAsync()
         {
             _logger.LogWarning("PROCESSOR SHUTDOWN : starting shutdown of MonitorPingService");
+            _netConnectCollection.StopBleListener();
 
             try
             {
@@ -192,6 +193,7 @@ namespace NetworkMonitor.Processor.Services
         public void Dispose()
         {
             _netConfig.OnAppIDChangedAsync -= HandleAppIDChangedAsync;
+            _netConnectCollection.StopBleListener();
         }
 
         private async Task HandleAppIDChangedAsync(string appID)
@@ -644,6 +646,7 @@ namespace NetworkMonitor.Processor.Services
             result.Success = false;
             result.Message = " SERVICE : MonitorPingProcessor.Connect() ";
             result.Message += await UpdateMonitorPingInfosFromMonitorIPQueue();
+            _netConnectCollection.BeginBleCycle();
 
             if (_monitorPingCollection.MonitorPingInfos == null ||
                 _monitorPingCollection.MonitorPingInfos.Values.Count(x => x.Enabled) == 0)
@@ -654,6 +657,7 @@ namespace NetworkMonitor.Processor.Services
                 _processorStates.IsConnectState = ConnectState.Error;
                 _processorStates.ConnectRunningMessage = result.Message;
                 await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
+                _netConnectCollection.CompleteBleCycle();
                 return result;
             }
 
@@ -715,6 +719,10 @@ namespace NetworkMonitor.Processor.Services
 
                 foreach (var netConnect in filteredNetConnects)
                 {
+                    // A delayed BLE read owns its snapshot/token until completion.
+                    if ((netConnect is BleBroadcastConnect or BleBroadcastListenConnect) && netConnect.IsRunning)
+                        continue;
+                    _netConnectCollection.PrepareBleRead(netConnect);
                     netConnect.Cts = new CancellationTokenSource();
                     netConnect.PiID = _piIDKey;
                     _piIDKey++;
@@ -752,27 +760,31 @@ namespace NetworkMonitor.Processor.Services
             }
             finally
             {
-                if (_monitorPingCollection.MonitorPingInfos.Count > 0)
+                try
                 {
-                    var removeResult = await _monitorPingCollection.RemovePublishedPingInfos(_lock);
-                    result.Message += removeResult.Message;
+                    if (_monitorPingCollection.MonitorPingInfos.Count > 0)
+                    {
+                        var removeResult = await _monitorPingCollection.RemovePublishedPingInfos(_lock);
+                        result.Message += removeResult.Message;
 
-                    await PublishRepo.MonitorPingInfosLowPriorityThread(
-                        _logger,
-                        _rabbitRepo,
-                        _monitorPingCollection.MonitorPingInfos.Values.ToList(),
-                        _removeMonitorPingInfoIDs,
-                        _monitorPingCollection.RemovePingInfos.Values.ToList(),
-                        _swapMonitorPingInfos,
-                        _monitorPingCollection.PingInfos.Values.ToList(),
-                        _netConfig.AppID,
-                        _piIDKey,
-                        true,
-                        _fileRepo,
-                        _netConfig.AuthKey);
+                        await PublishRepo.MonitorPingInfosLowPriorityThread(
+                            _logger,
+                            _rabbitRepo,
+                            _monitorPingCollection.MonitorPingInfos.Values.ToList(),
+                            _removeMonitorPingInfoIDs,
+                            _monitorPingCollection.RemovePingInfos.Values.ToList(),
+                            _swapMonitorPingInfos,
+                            _monitorPingCollection.PingInfos.Values.ToList(),
+                            _netConfig.AppID,
+                            _piIDKey,
+                            true,
+                            _fileRepo,
+                            _netConfig.AuthKey);
+                    }
+
+                    await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
                 }
-
-                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
+                finally { _netConnectCollection.CompleteBleCycle(); }
             }
 
             var timeTakenInnerInt = (int)timerInner.Elapsed.TotalMilliseconds;
