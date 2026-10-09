@@ -19,10 +19,10 @@ public class MonitorPingCollectionTest
     }
 
     [Theory]
-    [InlineData("blebroadcast", 0, 7000)]
-    [InlineData("blebroadcastlisten", 0, 7000)]
+    [InlineData("blebroadcast", 0, 0)]
+    [InlineData("blebroadcastlisten", 0, 0)]
     [InlineData("blebroadcast", 9000, 9000)]
-    public void FillPingInfo_UsesBleDefaultBeforeConnectCreation(string type, int configured, int expected)
+    public void FillPingInfo_PreservesConfiguredTimeoutForConnectPolicy(string type, int configured, int expected)
     {
         var collection = new MonitorPingCollection(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
         var info = new MonitorPingInfo();

@@ -111,6 +111,8 @@ namespace NetworkMonitor.Processor
             logger.LogInformation("Processor build type: {PType}",
                 string.IsNullOrEmpty(netConfig.PType) ? "unspecified" : netConfig.PType);
             netConfig.OSPlatform = ResolveOSPlatform();
+            using var bleListener = new BleAdvertisementListener(new PlatformBleAdvertisementSource());
+            IConnectCycleLifecycle cycleLifecycle = new BleCycleCoordinator(bleListener);
             var fileRepo = new FileRepo(true, stateDirectory);
             var protectedConfigManager = new ProtectedConfigManager(config, envStore, fileRepo, loggerFactory.CreateLogger<ProtectedConfigManager>());
 
@@ -188,7 +190,8 @@ namespace NetworkMonitor.Processor
                    loggerFactory,
                    rabbitRepo,
                    netConfig,
-                   browserHost
+                   browserHost,
+                   bleListener
                );
                 var resultCmdProcessorProvider = await _cmdProcessorProvider.Setup();
 
@@ -219,7 +222,8 @@ namespace NetworkMonitor.Processor
                     fileRepo,
                     rabbitRepo,
                     processorStates,
-                    protectedConfigManager
+                    protectedConfigManager,
+                    cycleLifecycle: cycleLifecycle
                 );
 
                 rabbitListener = new RabbitListener(

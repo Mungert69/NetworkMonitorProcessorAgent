@@ -414,16 +414,7 @@ namespace NetworkMonitor.Processor.Services
             monitorPingInfo.SkipCycles = monIP.SkipCycles;
             //monitorPingInfo.MonitorStatus.MonitorPingInfo = null;
             //monitorPingInfo.MonitorStatus.MonitorPingInfoID = 0;
-            if (monIP.Timeout == 0)
-            {
-                bool ble = string.Equals(monIP.EndPointType, "blebroadcast", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(monIP.EndPointType, "blebroadcastlisten", StringComparison.OrdinalIgnoreCase);
-                monitorPingInfo.Timeout = ble ? BleBroadcastConnect.DefaultTimeoutMilliseconds : PingParams.Timeout;
-            }
-            else
-            {
-                monitorPingInfo.Timeout = monIP.Timeout;
-            }
+            monitorPingInfo.Timeout = monIP.Timeout;
             return;
         }
     }

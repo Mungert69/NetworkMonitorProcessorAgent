@@ -59,7 +59,8 @@ public class MonitorPingProcessorTest
         out Mock<IFileRepo> fileRepoMock,
         out Mock<IRabbitRepo> rabbitRepoMock,
         out Mock<IProtectedConfigManager> protectedConfigManagerMock,
-        out NetConnectConfig config)
+        out NetConnectConfig config,
+        IConnectCycleLifecycle? cycleLifecycle = null)
     {
         loggerMock = new Mock<ILogger>();
         fileRepoMock = new Mock<IFileRepo>();
@@ -85,8 +86,37 @@ public class MonitorPingProcessorTest
             fileRepoMock.Object,
             rabbitRepoMock.Object,
             processorStates,
-            protectedConfigManagerMock.Object
+            protectedConfigManagerMock.Object,
+            cycleLifecycle: cycleLifecycle
         );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InjectedCycleLifecycleHandlesEmptyAndStandardEndpointCycles(bool hasHost)
+    {
+        var lifecycle = new Mock<IConnectCycleLifecycle>();
+        lifecycle.Setup(c => c.TryPrepareConnect(It.IsAny<INetConnect>())).Returns(true);
+        var processor = CreateProcessor(out _, out _, out _, out _, out _, lifecycle.Object);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var state = (LocalProcessorStates)typeof(MonitorPingProcessor).GetField("_processorStates", flags)!.GetValue(processor)!;
+        state.IsSetup = true;
+        if (hasHost)
+        {
+            var info = new MonitorPingInfo { MonitorIPID = 1, EndPointType = "icmp", Enabled = true };
+            var monitors = (MonitorPingCollection)typeof(MonitorPingProcessor).GetField("_monitorPingCollection", flags)!.GetValue(processor)!;
+            monitors.MonitorPingInfos.TryAdd(1, info);
+            var connects = (NetConnectCollection)typeof(MonitorPingProcessor).GetField("_netConnectCollection", flags)!.GetValue(processor)!;
+            connects.Add(info);
+        }
+        await processor.Connect(new ProcessorConnectObj { NextRunInterval = 25, MaxBuffer = 0 });
+        lifecycle.Verify(c => c.BeginCycle(It.Is<IEnumerable<INetConnect>>(items => items.Count() == (hasHost ? 1 : 0))), Times.Once);
+        lifecycle.Verify(c => c.CompleteCycle(), Times.Once);
+        lifecycle.Verify(c => c.TryPrepareConnect(It.IsAny<INetConnect>()), hasHost ? Times.Once() : Times.Never());
+        lifecycle.Verify(c => c.Stop(), Times.Never());
+        processor.Dispose();
+        lifecycle.Verify(c => c.Stop(), Times.Once());
     }
 
     [Fact]
