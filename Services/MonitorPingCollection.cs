@@ -416,7 +416,9 @@ namespace NetworkMonitor.Processor.Services
             //monitorPingInfo.MonitorStatus.MonitorPingInfoID = 0;
             if (monIP.Timeout == 0)
             {
-                monitorPingInfo.Timeout = PingParams.Timeout;
+                bool ble = string.Equals(monIP.EndPointType, "blebroadcast", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(monIP.EndPointType, "blebroadcastlisten", StringComparison.OrdinalIgnoreCase);
+                monitorPingInfo.Timeout = ble ? BleBroadcastConnect.DefaultTimeoutMilliseconds : PingParams.Timeout;
             }
             else
             {

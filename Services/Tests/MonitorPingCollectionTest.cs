@@ -18,6 +18,18 @@ public class MonitorPingCollectionTest
         return new MonitorPingCollection(loggerMock.Object);
     }
 
+    [Theory]
+    [InlineData("blebroadcast", 0, 7000)]
+    [InlineData("blebroadcastlisten", 0, 7000)]
+    [InlineData("blebroadcast", 9000, 9000)]
+    public void FillPingInfo_UsesBleDefaultBeforeConnectCreation(string type, int configured, int expected)
+    {
+        var collection = new MonitorPingCollection(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var info = new MonitorPingInfo();
+        collection.FillPingInfo(info, new MonitorIP { ID = 1, EndPointType = type, Timeout = configured });
+        Assert.Equal(expected, info.Timeout);
+    }
+
     [Fact]
     public void LimitBreachRemainsSuccessfulAndLatchedAcrossNormalReadings()
     {
