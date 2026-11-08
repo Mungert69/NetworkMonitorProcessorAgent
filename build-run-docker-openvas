@@ -57,12 +57,9 @@ rm -rf "./docker-context"
 mkdir -p "$STAGING_DIR"
 cp -a "$PUBLISH_DIR/." "$STAGING_DIR/"
 
-DOTNET_RUNTIME_VERSION=$(dotnet --info | awk '
-  /^Host:/ { found_host=1; next }
-  found_host && /^[[:space:]]*Version:/ { print $2; exit }
-')
-: "${DOTNET_RUNTIME_VERSION:?Could not determine the Host version from dotnet --info}"
-echo "Using host .NET runtime version $DOTNET_RUNTIME_VERSION"
+DOTNET_RUNTIME_VERSION=$(dotnet --list-runtimes | awk '$1 == "Microsoft.AspNetCore.App" { print $2 }' | sort -V | tail -n1)
+: "${DOTNET_RUNTIME_VERSION:?No local ASP.NET Core runtime found by dotnet --list-runtimes}"
+echo "Using local ASP.NET Core runtime version $DOTNET_RUNTIME_VERSION"
 
 # Load the native base image locally so Compose and docker commit use this build.
 docker buildx build --progress=plain \

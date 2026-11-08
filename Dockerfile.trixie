@@ -12,7 +12,7 @@ RUN mkdir -p /home/appuser && chown -R appuser:appuser /home/appuser
 ENV HOME=/home/appuser
 
 # ---- Parameters (overridable at build) ----
-# Runtime version is supplied from the build machine's `dotnet --info` Host entry.
+# Runtime version is supplied from the build machine's installed ASP.NET Core runtime.
 ARG DOTNET_RUNTIME_VERSION
 ENV DOTNET_ROOT=/usr/share/dotnet
 ENV PATH="${DOTNET_ROOT}:${PATH}"
