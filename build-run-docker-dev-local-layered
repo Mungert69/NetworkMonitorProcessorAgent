@@ -1,7 +1,6 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Build exactly the two native development images locally, without pushing or Compose.
-set -eu
-( set -o pipefail ) 2>/dev/null && set -o pipefail
+set -euo pipefail
 export DOCKER_BUILDKIT=1 BUILDKIT_PROGRESS=plain
 
 LOG_DIR="../_artifacts/logs"

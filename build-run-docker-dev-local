@@ -1,7 +1,6 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Build the native development images locally without pushing or starting Compose.
-set -eu
-( set -o pipefail ) 2>/dev/null && set -o pipefail
+set -euo pipefail
 
 # Always show full build logs.
 export DOCKER_BUILDKIT=1

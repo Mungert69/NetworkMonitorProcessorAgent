@@ -1,7 +1,6 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Production build using stable dependency stages and cheap application layers.
-set -eu
-( set -o pipefail ) 2>/dev/null && set -o pipefail
+set -euo pipefail
 
 . ./files_dir
 : "${FILES_DIR:?FILES_DIR not set in files_dir}"
