@@ -9,7 +9,6 @@ namespace NetworkMonitor.Processor.Services
     public interface IMonitorPingProcessor
     {
         Task<ResultObj> Init(ProcessorInitObj initObj);
-        Task<ResultObj> ReplaceHostConfig(ProcessorInitObj hostConfig);
         Task<ResultObj> SetAuthKey(ProcessorInitObj processorIntiObj);
         ResultObj AddMonitorIPsToQueueDic(ProcessorQueueDicObj queueObj);
         Task<ResultObj> Connect(ProcessorConnectObj connectObj);
