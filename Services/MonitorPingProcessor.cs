@@ -1198,8 +1198,12 @@ namespace NetworkMonitor.Processor.Services
                 string.Equals(_netConfig.AppID, "usersetup", StringComparison.Ordinal))
                 return Task.CompletedTask;
 
+            var oldestDateStartedUtc = _monitorPingCollection.MonitorPingInfos.Values
+                .Where(info => info.PacketsSent > 0)
+                .Min(info => (DateTimeOffset?)info.DateStarted);
             return PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true,
-                _netConfig.ActiveRabbitTopologyVersion, requestHostConfig: true);
+                _netConfig.ActiveRabbitTopologyVersion, requestHostConfig: true,
+                oldestDateStartedUtc: oldestDateStartedUtc);
         }
 
         public ResultObj AddMonitorIPsToQueueDic(ProcessorQueueDicObj queueDicObj)

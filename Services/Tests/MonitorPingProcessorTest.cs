@@ -102,8 +102,27 @@ public class MonitorPingProcessorTest
         await processor.RequestStartupHostConfigAsync();
 
         rabbitRepo.Verify(repo => repo.PublishAsync("processorReady",
-                It.Is<ProcessorInitObj>(ready => ready.IsProcessorReady && ready.RequestHostConfig), ""),
+                It.Is<ProcessorInitObj>(ready => ready.IsProcessorReady && ready.RequestHostConfig &&
+                    ready.OldestDateStartedUtc == null), ""),
             expected ? Times.Once() : Times.Never());
+    }
+
+    [Fact]
+    public async Task StartupHostConfigRequestReportsOldestHostWithMeasurements()
+    {
+        using var processor = CreateProcessor(out _, out _, out var rabbitRepo, out _, out var config);
+        config.AuthKey = "test-auth-key";
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var monitors = (MonitorPingCollection)typeof(MonitorPingProcessor).GetField("_monitorPingCollection", flags)!.GetValue(processor)!;
+        var oldest = new DateTimeOffset(2026, 11, 29, 6, 0, 0, TimeSpan.Zero);
+        monitors.MonitorPingInfos.TryAdd(1, new MonitorPingInfo { DateStarted = oldest.UtcDateTime, PacketsSent = 1 });
+        monitors.MonitorPingInfos.TryAdd(2, new MonitorPingInfo { DateStarted = oldest.UtcDateTime.AddMinutes(1), PacketsSent = 3 });
+        monitors.MonitorPingInfos.TryAdd(3, new MonitorPingInfo { DateStarted = oldest.UtcDateTime.AddMinutes(-1) });
+
+        await processor.RequestStartupHostConfigAsync();
+
+        rabbitRepo.Verify(repo => repo.PublishAsync("processorReady",
+            It.Is<ProcessorInitObj>(ready => ready.RequestHostConfig && ready.OldestDateStartedUtc == oldest), ""), Times.Once);
     }
 
     [Theory]
