@@ -37,6 +37,7 @@ namespace NetworkMonitor.Processor.Services
         private readonly IFileRepo _fileRepo;
         private readonly IProtectedConfigManager _protectedConfigManager;
         private readonly SemaphoreSlim _configPersistenceLock = new(1, 1);
+        private readonly SemaphoreSlim _configurationApplyLock = new(1, 1);
         private readonly IReadOnlyList<ProtectedParameter> _protectedParameters;
         private static readonly TimeSpan MemoryTelemetryInterval = TimeSpan.FromMinutes(1);
         private static long _nextMemoryTelemetryUtcTicks = DateTime.MinValue.Ticks;
@@ -378,6 +379,19 @@ namespace NetworkMonitor.Processor.Services
         /// </summary>
         public async Task<ResultObj> Init(ProcessorInitObj initObj)
         {
+            await _configurationApplyLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                return await InitCore(initObj).ConfigureAwait(false);
+            }
+            finally
+            {
+                _configurationApplyLock.Release();
+            }
+        }
+
+        private async Task<ResultObj> InitCore(ProcessorInitObj initObj)
+        {
             _processorStates.IsSetup = false;
             var result = new ResultObj { Message = " Init : ", Success = true };
 
@@ -534,6 +548,56 @@ namespace NetworkMonitor.Processor.Services
             if (result.Success) result.Message += " Success : Setup completed ";
             _processorStates.SetupMessage = result.Message;
             return result;
+        }
+
+        public async Task<ResultObj> ReplaceHostConfig(ProcessorInitObj hostConfig)
+        {
+            await _configurationApplyLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                var authoritativeHosts = hostConfig.MonitorIPs ?? new List<MonitorIP>();
+                await _lock.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    var updates = authoritativeHosts.Select(host => new UpdateMonitorIP(host)).ToList();
+                    var authoritativeIds = authoritativeHosts.Select(host => host.ID).ToHashSet();
+                    updates.AddRange(_monitorPingCollection.MonitorPingInfos.Values
+                        .Where(current => !authoritativeIds.Contains(current.MonitorIPID))
+                        .Select(current => new UpdateMonitorIP
+                        {
+                            ID = current.MonitorIPID,
+                            UserID = current.UserID,
+                            Delete = true
+                        }));
+
+                    _monitorIPQueueDic = new ConcurrentDictionary<string, List<UpdateMonitorIP>>();
+                    if (updates.Count > 0)
+                        _monitorIPQueueDic["processorHostConfig"] = updates;
+                    else
+                        await _fileRepo.SaveStateJsonZAsync("MonitorIPs", authoritativeHosts).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _lock.Release();
+                }
+
+                string message = await UpdateMonitorPingInfosFromMonitorIPQueue().ConfigureAwait(false);
+                if (_monitorPingInfoView != null) SetMonitorPingInfoView();
+                return new ResultObj { Success = true, Message = message };
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(e, "Failed to replace complete host configuration.");
+                return new ResultObj
+                {
+                    Success = false,
+                    Message = "Error : Failed to replace complete host configuration. " + e.Message
+                };
+            }
+            finally
+            {
+                _configurationApplyLock.Release();
+            }
         }
 
         private void LogMemoryTelemetryFromProcessorLoop()

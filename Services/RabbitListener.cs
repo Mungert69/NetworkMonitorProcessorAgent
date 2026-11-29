@@ -19,6 +19,7 @@ namespace NetworkMonitor.Objects.Repository
         ResultObj Connect(ProcessorConnectObj connectObj);
         ResultObj RemovePingInfos(ProcessorDataObj processorDataObj);
         Task<ResultObj> Init(ProcessorInitObj initObj);
+        Task<ResultObj> HostConfig(ProcessorInitObj hostConfig);
         ResultObj AlertFlag(List<int> monitorPingInfoIds);
         ResultObj AlertSent(List<int> monitorIPIDs);
         Task<ResultObj> ResetAlerts(List<int> monitorIPIDs);
@@ -146,6 +147,11 @@ namespace NetworkMonitor.Objects.Repository
             {
                 ExchangeName = "processorInit" + _netConfig.AppID,
                 FuncName = "processorInit"
+            });
+            _rabbitMQObjs.Add(new RabbitMQObj()
+            {
+                ExchangeName = "processorHostConfig" + _netConfig.AppID,
+                FuncName = "processorHostConfig"
             });
             _rabbitMQObjs.Add(new RabbitMQObj()
             {
@@ -331,6 +337,12 @@ namespace NetworkMonitor.Objects.Repository
                                 result = await Init(ConvertToObject<ProcessorInitObj>(model, ea));
                             });
                             break;
+                        case "processorHostConfig":
+                            await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorHostConfig", async (model, ea) =>
+                            {
+                                result = await HostConfig(ConvertToObject<ProcessorInitObj>(model, ea));
+                            });
+                            break;
                         case "processorAlertFlag":
                             await RegisterConsumerHandlerAsync(rabbitMQObj, 1, "processorAlertFlag", (model, ea) =>
                             {
@@ -475,6 +487,8 @@ namespace NetworkMonitor.Objects.Repository
                 }
                 result.Success = true;
                 result.Message += " Success : Declared all consumers ";
+                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true,
+                    _netConfig.ActiveRabbitTopologyVersion, requestHostConfig: true);
             }
             catch (Exception e)
             {
@@ -1233,6 +1247,40 @@ namespace NetworkMonitor.Objects.Repository
                 result.Data = null;
                 result.Success = false;
                 result.Message += "Error : Failed to receive message : Error was : " + e.Message + " ";
+                _logger.LogError(result.Message);
+            }
+            return result;
+        }
+
+        public async Task<ResultObj> HostConfig(ProcessorInitObj? hostConfig)
+        {
+            var result = new ResultObj
+            {
+                Success = false,
+                Message = "MessageAPI : ProcessorHostConfig : "
+            };
+            if (hostConfig == null)
+            {
+                result.Message += "Error : hostConfig was null .";
+                return result;
+            }
+            if (!await ValidateBackendSignatureAsync("processorHostConfig", hostConfig, result)) return result;
+            if (hostConfig.AuthKey != _netConfig.AuthKey)
+            {
+                result.Message += "Error : AuthKey not valid .";
+                _logger.LogError(result.Message);
+                return result;
+            }
+
+            try
+            {
+                ResultObj replaceResult = await _monitorPingProcessor.ReplaceHostConfig(hostConfig);
+                result.Success = replaceResult.Success;
+                result.Message += replaceResult.Message;
+            }
+            catch (Exception e)
+            {
+                result.Message += "Error : Failed to replace host configuration : " + e.Message;
                 _logger.LogError(result.Message);
             }
             return result;
