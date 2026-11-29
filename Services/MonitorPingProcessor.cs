@@ -39,6 +39,17 @@ namespace NetworkMonitor.Processor.Services
         private readonly IProtectedConfigManager _protectedConfigManager;
         private readonly SemaphoreSlim _configPersistenceLock = new(1, 1);
         private readonly IReadOnlyList<ProtectedParameter> _protectedParameters;
+
+        // While the processor is still in unauthenticated bootstrap (AppID "usersetup" and no
+        // AuthKey yet), RabbitMQ only permits writes to usersetup.*, processorReady,
+        // userUpdateProcessor and changeProcessorAppID — not dataUpdateMonitorPingInfos.
+        // Publishing to dataUpdateMonitorPingInfos here ACCESS_REFUSes and closes the AMQP
+        // channel, which then cascades into an AlreadyClosedException on the immediately
+        // following ProcessorReady publish. Skip the state save until auth completes.
+        private bool IsBootstrap =>
+            string.IsNullOrWhiteSpace(_netConfig.AuthKey) ||
+            string.Equals(_netConfig.AppID, "usersetup", StringComparison.Ordinal);
+
         private static readonly TimeSpan MemoryTelemetryInterval = TimeSpan.FromMinutes(1);
         private static long _nextMemoryTelemetryUtcTicks = DateTime.MinValue.Ticks;
 
@@ -681,19 +692,27 @@ namespace NetworkMonitor.Processor.Services
                     _processorStates.ConnectRunningMessage = result.Message;
                     try
                     {
-                        await PublishRepo.MonitorPingInfosLowPriorityThread(
-                            _logger,
-                            _rabbitRepo,
-                            _monitorPingCollection.MonitorPingInfos.Values.ToList(),
-                            _removeMonitorPingInfoIDs,
-                            _monitorPingCollection.RemovePingInfos.Values.ToList(),
-                            _swapMonitorPingInfos,
-                            _monitorPingCollection.PingInfos.Values.ToList(),
-                            _netConfig.AppID,
-                            _piIDKey,
-                            true,
-                            _fileRepo,
-                            _netConfig.AuthKey);
+                        if (!IsBootstrap)
+                        {
+                            await PublishRepo.MonitorPingInfosLowPriorityThread(
+                                _logger,
+                                _rabbitRepo,
+                                _monitorPingCollection.MonitorPingInfos.Values.ToList(),
+                                _removeMonitorPingInfoIDs,
+                                _monitorPingCollection.RemovePingInfos.Values.ToList(),
+                                _swapMonitorPingInfos,
+                                _monitorPingCollection.PingInfos.Values.ToList(),
+                                _netConfig.AppID,
+                                _piIDKey,
+                                true,
+                                _fileRepo,
+                                _netConfig.AuthKey);
+                        }
+                        else
+                        {
+                            _logger.LogInformation(
+                                "Skipping MonitorPingInfos state save to dataUpdateMonitorPingInfos during bootstrap (usersetup) to avoid closing the RabbitMQ channel.");
+                        }
 
                         await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
                     }
@@ -772,19 +791,27 @@ namespace NetworkMonitor.Processor.Services
                         var removeResult = await _monitorPingCollection.RemovePublishedPingInfos(_lock);
                         result.Message += removeResult.Message;
 
-                        await PublishRepo.MonitorPingInfosLowPriorityThread(
-                            _logger,
-                            _rabbitRepo,
-                            _monitorPingCollection.MonitorPingInfos.Values.ToList(),
-                            _removeMonitorPingInfoIDs,
-                            _monitorPingCollection.RemovePingInfos.Values.ToList(),
-                            _swapMonitorPingInfos,
-                            _monitorPingCollection.PingInfos.Values.ToList(),
-                            _netConfig.AppID,
-                            _piIDKey,
-                            true,
-                            _fileRepo,
-                            _netConfig.AuthKey);
+                        if (!IsBootstrap)
+                        {
+                            await PublishRepo.MonitorPingInfosLowPriorityThread(
+                                _logger,
+                                _rabbitRepo,
+                                _monitorPingCollection.MonitorPingInfos.Values.ToList(),
+                                _removeMonitorPingInfoIDs,
+                                _monitorPingCollection.RemovePingInfos.Values.ToList(),
+                                _swapMonitorPingInfos,
+                                _monitorPingCollection.PingInfos.Values.ToList(),
+                                _netConfig.AppID,
+                                _piIDKey,
+                                true,
+                                _fileRepo,
+                                _netConfig.AuthKey);
+                        }
+                        else
+                        {
+                            _logger.LogInformation(
+                                "Skipping MonitorPingInfos state save to dataUpdateMonitorPingInfos during bootstrap (usersetup) to avoid closing the RabbitMQ channel.");
+                        }
                     }
 
                     await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
