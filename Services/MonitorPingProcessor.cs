@@ -32,6 +32,7 @@ namespace NetworkMonitor.Processor.Services
         private readonly MonitorPingCollection _monitorPingCollection;
         private IMonitorPingInfoView? _monitorPingInfoView;
         private ConcurrentDictionary<string, List<UpdateMonitorIP>> _monitorIPQueueDic = new ConcurrentDictionary<string, List<UpdateMonitorIP>>();
+        private List<UpdateMonitorIP>? _queuedHostConfig;
         private uint _piIDKey = 1;
         private readonly IRabbitRepo _rabbitRepo;
         private readonly IFileRepo _fileRepo;
@@ -1164,11 +1165,21 @@ namespace NetworkMonitor.Processor.Services
             return result;
         }
 
+        public Task RequestStartupHostConfigAsync()
+        {
+            if (string.IsNullOrWhiteSpace(_netConfig.AuthKey) ||
+                string.Equals(_netConfig.AppID, "usersetup", StringComparison.Ordinal))
+                return Task.CompletedTask;
+
+            return PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true,
+                _netConfig.ActiveRabbitTopologyVersion, requestHostConfig: true);
+        }
+
         public ResultObj AddMonitorIPsToQueueDic(ProcessorQueueDicObj queueDicObj)
         {
             var result = new ResultObj { Message = " AddMonitorIPsToQueueDic : " };
 
-            if (queueDicObj.MonitorIPs == null || queueDicObj.MonitorIPs.Count == 0)
+            if (queueDicObj.MonitorIPs == null || (!queueDicObj.ReplaceAllHosts && queueDicObj.MonitorIPs.Count == 0))
             {
                 result.Success = true;
                 result.Message += " Nothing to do : No Data .";
@@ -1179,6 +1190,38 @@ namespace NetworkMonitor.Processor.Services
             _lock.Wait();
             try
             {
+                if (queueDicObj.ReplaceAllHosts)
+                {
+                    var updates = queueDicObj.MonitorIPs.ToList();
+                    var currentIds = updates.Select(host => host.ID).ToHashSet();
+                    updates.AddRange(_monitorPingCollection.MonitorPingInfos.Keys
+                        .Concat(_monitorIPQueueDic.Values.SelectMany(hosts => hosts.Select(host => host.ID)))
+                        .Distinct()
+                        .Where(id => !currentIds.Contains(id))
+                        .Select(id => new UpdateMonitorIP { ID = id, Delete = true }));
+
+                    _monitorIPQueueDic.Clear();
+                    _queuedHostConfig = updates;
+                    if (updates.Count > 0)
+                        _monitorIPQueueDic[queueDicObj.UserId] = updates;
+
+                    result.Success = true;
+                    result.Message += $" Success : Queued {updates.Count} host changes from full configuration.";
+                    return result;
+                }
+
+                if (_queuedHostConfig is { Count: > 0 })
+                {
+                    var pendingConfig = _monitorIPQueueDic.FirstOrDefault(entry => ReferenceEquals(entry.Value, _queuedHostConfig));
+                    if (pendingConfig.Value != null)
+                    {
+                        var incomingIds = queueDicObj.MonitorIPs.Select(host => host.ID).ToHashSet();
+                        pendingConfig.Value.RemoveAll(host => incomingIds.Contains(host.ID));
+                        if (pendingConfig.Value.Count == 0)
+                            _monitorIPQueueDic.TryRemove(pendingConfig.Key, out _);
+                    }
+                }
+
                 var list = _monitorIPQueueDic.GetOrAdd(queueDicObj.UserId, _ => new List<UpdateMonitorIP>());
                 foreach (var newMonitorIP in queueDicObj.MonitorIPs)
                 {

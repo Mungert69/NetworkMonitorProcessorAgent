@@ -252,6 +252,7 @@ namespace NetworkMonitor.Processor
                 logger.LogInformation(result.Message);
 
                 processorStates.IsSetup = result.Success;
+                await _monitorPingProcessor.RequestStartupHostConfigAsync();
 
                 if (config["AuthDevice"] == "true")
                 {

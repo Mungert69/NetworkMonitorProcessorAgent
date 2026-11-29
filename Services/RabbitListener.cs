@@ -1367,7 +1367,7 @@ namespace NetworkMonitor.Objects.Repository
                 result.Message += connectResult.Message;
                 result.Success = connectResult.Success;
                 result.Data = connectResult.Data;
-                if (connectResult.Success)
+                if (connectResult.Success && !queueDicObj.ReplaceAllHosts)
                 {
                     var processorUserEventObj = new ProcessorUserEventObj();
                     processorUserEventObj.IsHostsAdded = true;

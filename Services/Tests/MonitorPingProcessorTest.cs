@@ -92,6 +92,64 @@ public class MonitorPingProcessorTest
     }
 
     [Theory]
+    [InlineData("", false)]
+    [InlineData("test-auth-key", true)]
+    public async Task StartupHostConfigRequestRequiresRegisteredProcessor(string authKey, bool expected)
+    {
+        using var processor = CreateProcessor(out _, out _, out var rabbitRepo, out _, out var config);
+        config.AuthKey = authKey;
+
+        await processor.RequestStartupHostConfigAsync();
+
+        rabbitRepo.Verify(repo => repo.PublishAsync("processorReady",
+                It.Is<ProcessorInitObj>(ready => ready.IsProcessorReady && ready.RequestHostConfig), ""),
+            expected ? Times.Once() : Times.Never());
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task EmptyFullRefreshClearsHostsUnlessANewerUpdateKeepsThem(
+        bool replaceAllHosts, bool laterUpdate, bool expectHost)
+    {
+        using var processor = CreateProcessor(out _, out var fileRepo, out _, out _, out _);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var state = (LocalProcessorStates)typeof(MonitorPingProcessor).GetField("_processorStates", flags)!.GetValue(processor)!;
+        state.IsSetup = true;
+        var savedHosts = new List<MonitorIP>();
+        fileRepo.Setup(repo => repo.GetStateJsonZAsync<List<MonitorIP>>("MonitorIPs"))
+            .ReturnsAsync(() => savedHosts.ToList());
+        fileRepo.Setup(repo => repo.SaveStateJsonZAsync("MonitorIPs", It.IsAny<List<MonitorIP>>()))
+            .Callback<string, List<MonitorIP>>((_, hosts) => savedHosts = hosts.ToList())
+            .ReturnsAsync(Array.Empty<byte>());
+
+        processor.AddMonitorIPsToQueueDic(new ProcessorQueueDicObj
+        {
+            MonitorIPs = new List<UpdateMonitorIP> { new() { ID = 1, EndPointType = "icmp", Enabled = false } }
+        });
+        var cycle = new ProcessorConnectObj();
+        await processor.Connect(cycle);
+        Assert.Single(savedHosts);
+
+        processor.AddMonitorIPsToQueueDic(new ProcessorQueueDicObj
+        {
+            ReplaceAllHosts = replaceAllHosts,
+            UserId = "startup"
+        });
+        if (laterUpdate)
+        {
+            processor.AddMonitorIPsToQueueDic(new ProcessorQueueDicObj
+            {
+                MonitorIPs = new List<UpdateMonitorIP> { new() { ID = 1, EndPointType = "icmp", Enabled = false } }
+            });
+        }
+        Assert.Single(savedHosts);
+        await processor.Connect(cycle);
+        Assert.Equal(expectHost, savedHosts.Any());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task InjectedCycleLifecycleHandlesEmptyAndStandardEndpointCycles(bool hasHost)

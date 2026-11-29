@@ -191,11 +191,11 @@ namespace NetworkMonitor.Objects.Repository
             DaprRepo.PublishEvent<ProcessorInitObj>(daprClient, "processorReady", processorObj);
             logger.LogInformation(" Published event ProcessorItitObj.IsProcessorReady = false ");
         }*/
-        public static async Task ProcessorReady(ILogger logger, IRabbitRepo rabbitRepo, string appID, bool isReady, int rabbitTopologyVersion = ProcessorRabbitTopology.LegacyVersion)
+        public static async Task ProcessorReady(ILogger logger, IRabbitRepo rabbitRepo, string appID, bool isReady, int rabbitTopologyVersion = ProcessorRabbitTopology.LegacyVersion, bool requestHostConfig = false)
         {
             try
             {
-                var processorObj = new ProcessorInitObj();
+                var processorObj = new ProcessorInitObj { RequestHostConfig = requestHostConfig };
                 processorObj.IsProcessorReady = isReady;
                 processorObj.AppID = appID;
                 processorObj.RabbitTopologyVersion = ProcessorRabbitTopology.NormalizeVersion(rabbitTopologyVersion);
