@@ -184,6 +184,98 @@ namespace NetworkMonitorProcessor.Services.Tests
             }
         }
 
+        [Fact]
+        public async Task SetAuthKey_RejectsAReplayedMessage()
+        {
+            var settings = new Dictionary<string, string?> { ["AppID"] = "configured-processor-id" };
+            var cfg = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                .AddInMemoryCollection(settings)
+                .Build();
+            var netConfig = new NetConnectConfig(cfg, "TestSection");
+            var monitor = new Mock<IMonitorPingProcessor>();
+            monitor.Setup(x => x.SetAuthKey(It.IsAny<NetworkMonitor.Objects.ServiceMessage.ProcessorInitObj>()))
+                .ReturnsAsync(new ResultObj { Success = true, Message = "auth key set" });
+            var verifier = new Mock<IAuthKeySignatureVerifier>();
+            verifier.Setup(x => x.VerifyAsync(It.IsAny<NetworkMonitor.Objects.ServiceMessage.ProcessorInitObj>(), default))
+                .ReturnsAsync(true);
+
+            var listener = new RabbitListener(
+                monitor.Object,
+                new Mock<ILogger>().Object,
+                netConfig,
+                new LocalProcessorStates(),
+                new Mock<ICmdProcessorProvider>().Object,
+                new DummyConnectProvider(),
+                verifier.Object,
+                new ReplayGuard());
+
+            try
+            {
+                var message = new NetworkMonitor.Objects.ServiceMessage.ProcessorInitObj
+                {
+                    AuthKey = "replacement-auth-key",
+                    AuthKeySignature = "valid-authkey-signature"
+                };
+
+                var first = await listener.SetAuthKey(message);
+                var second = await listener.SetAuthKey(message);
+
+                Assert.True(first.Success);
+                Assert.False(second.Success);
+                Assert.Contains("Replayed", second.Message);
+                monitor.Verify(
+                    x => x.SetAuthKey(It.IsAny<NetworkMonitor.Objects.ServiceMessage.ProcessorInitObj>()),
+                    Times.Once);
+            }
+            finally
+            {
+                listener.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task ValidateBackendSignature_RejectsAReplayedMessage()
+        {
+            var settings = new Dictionary<string, string?> { ["AppID"] = "configured-processor-id" };
+            var cfg = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                .AddInMemoryCollection(settings)
+                .Build();
+            var netConfig = new NetConnectConfig(cfg, "TestSection");
+            var verifier = new Mock<IAuthKeySignatureVerifier>();
+            verifier.Setup(x => x.VerifyBackendMessageAsync(
+                    It.IsAny<string>(), It.IsAny<NetworkMonitor.Objects.ServiceMessage.IBackendSignedMessage>(), default))
+                .ReturnsAsync(true);
+
+            var listener = new RabbitListener(
+                new Mock<IMonitorPingProcessor>().Object,
+                new Mock<ILogger>().Object,
+                netConfig,
+                new LocalProcessorStates(),
+                new Mock<ICmdProcessorProvider>().Object,
+                new DummyConnectProvider(),
+                verifier.Object,
+                new ReplayGuard());
+
+            try
+            {
+                var message = new NetworkMonitor.Objects.ServiceMessage.ProcessorScanDataObj
+                {
+                    AgentID = "agent-1",
+                    BackendSignature = "valid-backend-signature"
+                };
+
+                Assert.True(await listener.ValidateBackendSignatureAsync("processorCommand", message, new ResultObj()));
+
+                var replay = new ResultObj();
+                Assert.False(await listener.ValidateBackendSignatureAsync("processorCommand", message, replay));
+                Assert.Contains("Replayed", replay.Message);
+            }
+            finally
+            {
+                listener.Dispose();
+            }
+        }
+
         private static InspectableRabbitListener CreateInspectableListener(
             string appId,
             int topologyVersion = ProcessorRabbitTopology.LegacyVersion)

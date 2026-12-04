@@ -38,18 +38,20 @@ namespace NetworkMonitor.Objects.Repository
         private ICmdProcessorProvider _cmdProcessorProvider;
         private IConnectProvider _connectProvider;
         private IAuthKeySignatureVerifier _authKeySignatureVerifier;
+        private readonly ReplayGuard _replayGuard;
         private NetConnectConfig _netConfig;
         private System.Timers.Timer _pollingTimer;
         private TimeSpan _pollingInterval = TimeSpan.FromMinutes(1);
         private int _isPolling;
 
 
-        public RabbitListener(IMonitorPingProcessor monitorPingProcessor, ILogger logger, NetConnectConfig netConnectConfig, LocalProcessorStates localProcessorStates, ICmdProcessorProvider cmdProcessorProvider, IConnectProvider connectProvider, IAuthKeySignatureVerifier? authKeySignatureVerifier = null) : base(logger, DeriveSystemUrl(netConnectConfig), localProcessorStates as IRabbitListenerState)
+        public RabbitListener(IMonitorPingProcessor monitorPingProcessor, ILogger logger, NetConnectConfig netConnectConfig, LocalProcessorStates localProcessorStates, ICmdProcessorProvider cmdProcessorProvider, IConnectProvider connectProvider, IAuthKeySignatureVerifier? authKeySignatureVerifier = null, ReplayGuard? replayGuard = null) : base(logger, DeriveSystemUrl(netConnectConfig), localProcessorStates as IRabbitListenerState)
         {
             _monitorPingProcessor = monitorPingProcessor;
             _cmdProcessorProvider = cmdProcessorProvider;
             _connectProvider = connectProvider;
             _authKeySignatureVerifier = authKeySignatureVerifier ?? new AuthKeySignatureVerifier(logger, netConnectConfig);
+            _replayGuard = replayGuard ?? new ReplayGuard();
             //_appID = monitorPingProcessor.AppID;
             _netConfig = netConnectConfig;
             _netConfig.OnSystemUrlChangedAsync += HandleSystemUrlChangedAsync;
@@ -486,11 +488,20 @@ namespace NetworkMonitor.Objects.Repository
             return result;
         }
 
-        private async Task<bool> ValidateBackendSignatureAsync(string operation, IBackendSignedMessage message, ResultObj result)
+        internal async Task<bool> ValidateBackendSignatureAsync(string operation, IBackendSignedMessage message, ResultObj result)
         {
             if (MessageSecurityPolicyRegistry.Requires(operation, _netConfig.AppID, MessageProtection.MlDsa) &&
                 await _authKeySignatureVerifier.VerifyBackendMessageAsync(operation, message).ConfigureAwait(false))
             {
+                if (_replayGuard.IsReplay("backend:" + message.BackendSignature))
+                {
+                    result.Success = false;
+                    result.Message += "Error : Replayed backend message detected. ";
+                    _logger.LogWarning(
+                        "Replay rejected. Operation: {Operation}; payload type: {PayloadType}.",
+                        operation, message.GetType().Name);
+                    return false;
+                }
                 return true;
             }
             result.Success = false;
@@ -1412,6 +1423,13 @@ namespace NetworkMonitor.Objects.Repository
             {
                 result.Message += " Error : AuthKey signature validation failed.";
                 _logger.LogError(result.Message);
+                return result;
+            }
+            if (_replayGuard.IsReplay("authkey:" + processorInitObj.AuthKeySignature))
+            {
+                result.Success = false;
+                result.Message += " Error : Replayed processorAuthKey message detected.";
+                _logger.LogWarning("Replay rejected for processorAuthKey.");
                 return result;
             }
             try
