@@ -111,13 +111,33 @@ public sealed class AuthKeySignatureVerifier : IAuthKeySignatureVerifier
     public Task<bool> VerifyBackendMessageAsync(string operation, IBackendSignedMessage message, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(message.BackendSignature)) return Task.FromResult(false);
-        return VerifyBackendPayloadAsync(operation, message, cancellationToken);
+
+        // Prefer the exact received JSON. The payload is then built from the
+        // sender's bytes, so a receiver built from an older schema still
+        // verifies messages that contain fields it does not know about.
+        if (message is IRawSignedMessage raw && !string.IsNullOrEmpty(raw.RawSignedDataJson))
+        {
+            var rawPayload = BackendMessageSignaturePayload.CreateFromRaw(
+                operation,
+                ProcessorRabbitTopology.GetRoutingId(_netConfig.AppID),
+                raw.RawSignedDataJson,
+                message.BackendSignature);
+            if (rawPayload == null) return Task.FromResult(false);
+            return VerifyPayloadAsync(operation, rawPayload, message.BackendSignature, cancellationToken);
+        }
+
+        var payload = BackendMessageSignaturePayload.Create(
+            operation,
+            ProcessorRabbitTopology.GetRoutingId(_netConfig.AppID),
+            message);
+        return VerifyPayloadAsync(operation, payload, message.BackendSignature, cancellationToken);
     }
 
-    private async Task<bool> VerifyBackendPayloadAsync(string operation, IBackendSignedMessage message, CancellationToken cancellationToken)
+    private async Task<bool> VerifyPayloadAsync(string operation, byte[] payload, string signatureBase64,
+        CancellationToken cancellationToken)
     {
         byte[] signature;
-        try { signature = Convert.FromBase64String(message.BackendSignature); }
+        try { signature = Convert.FromBase64String(signatureBase64); }
         catch (FormatException) { return false; }
 
         var temporaryPrefix = Path.Combine(Path.GetTempPath(), $"networkmonitor-backend-{Guid.NewGuid():N}");
@@ -127,10 +147,7 @@ public sealed class AuthKeySignatureVerifier : IAuthKeySignatureVerifier
         try
         {
             await File.WriteAllTextAsync(publicKeyPath, DataSigningPublicKeyPem, Encoding.ASCII, cancellationToken).ConfigureAwait(false);
-            await File.WriteAllBytesAsync(payloadPath, BackendMessageSignaturePayload.Create(
-                operation,
-                ProcessorRabbitTopology.GetRoutingId(_netConfig.AppID),
-                message), cancellationToken).ConfigureAwait(false);
+            await File.WriteAllBytesAsync(payloadPath, payload, cancellationToken).ConfigureAwait(false);
             await File.WriteAllBytesAsync(signaturePath, signature, cancellationToken).ConfigureAwait(false);
 
             var (opensslPath, workingDirectory, providerPath) = GetOpenSslPaths();
