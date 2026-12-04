@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,5 +49,21 @@ public class ReplayGuardTests
         })));
 
         Assert.Equal(1, accepted);
+    }
+
+    [Fact]
+    public void OldestEntriesAreEvictedWhenCapIsReached()
+    {
+        var guard = new ReplayGuard(TimeSpan.FromHours(1), maxEntries: 3);
+
+        Assert.False(guard.IsReplay("a"));
+        Assert.False(guard.IsReplay("b"));
+        Assert.False(guard.IsReplay("c"));
+        Assert.False(guard.IsReplay("d"));
+
+        // "a" was the oldest and has been evicted, so it is accepted again.
+        Assert.False(guard.IsReplay("a"));
+        // "d" is still retained.
+        Assert.True(guard.IsReplay("d"));
     }
 }

@@ -12,10 +12,10 @@ namespace NetworkMonitor.Processor.Services;
 /// <c>backend:</c> or <c>authkey:</c>) so the two signature types never share a
 /// key.
 ///
-/// The guard keeps only hashes and is bounded. A replay after a process restart
-/// is not detected until the signature is seen again; callers that need
-/// durability across restarts should persist the hashes or add a signed
-/// timestamp.
+/// The guard keeps only hashes and is bounded. When the cap is reached the
+/// oldest entries are evicted first. A replay after a process restart is not
+/// detected until the signature is seen again; callers that need durability
+/// across restarts should persist the hashes or add a signed timestamp.
 /// </summary>
 public sealed class ReplayGuard
 {
@@ -23,8 +23,10 @@ public sealed class ReplayGuard
     private const int PruneInterval = 1_024;
 
     private readonly ConcurrentDictionary<string, DateTime> _seen = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _insertionOrder = new();
     private readonly TimeSpan _window;
     private readonly int _maxEntries;
+    private int _count;
     private int _addsSincePrune;
 
     public ReplayGuard() : this(TimeSpan.FromHours(24), DefaultMaxEntries) { }
@@ -36,6 +38,9 @@ public sealed class ReplayGuard
         _window = window;
         _maxEntries = maxEntries;
     }
+
+    /// <summary>Number of signatures currently retained.</summary>
+    public int Count => Volatile.Read(ref _count);
 
     /// <summary>
     /// Returns true when the value was already accepted. The first call for a
@@ -49,8 +54,11 @@ public sealed class ReplayGuard
         var now = DateTime.UtcNow;
 
         if (!_seen.TryAdd(key, now)) return true;
+        Interlocked.Increment(ref _count);
+        _insertionOrder.Enqueue(key);
 
-        if (Interlocked.Increment(ref _addsSincePrune) >= PruneInterval)
+        if (Interlocked.Increment(ref _addsSincePrune) >= PruneInterval ||
+            Volatile.Read(ref _count) >= _maxEntries)
         {
             Interlocked.Exchange(ref _addsSincePrune, 0);
             Prune(now);
@@ -62,16 +70,20 @@ public sealed class ReplayGuard
     {
         foreach (var entry in _seen)
         {
-            if (now - entry.Value > _window) _seen.TryRemove(entry.Key, out _);
+            if (now - entry.Value > _window && _seen.TryRemove(entry.Key, out _))
+                Interlocked.Decrement(ref _count);
         }
 
-        var excess = _seen.Count - _maxEntries;
-        if (excess <= 0) return;
-
-        foreach (var entry in _seen)
+        // Oldest first: the queue is in insertion order, so evicting from the
+        // front keeps the most recent signatures.
+        while (Volatile.Read(ref _count) > _maxEntries &&
+               _insertionOrder.TryDequeue(out var oldest))
         {
-            if (excess-- <= 0) break;
-            _seen.TryRemove(entry.Key, out _);
+            if (_seen.TryRemove(oldest, out _)) Interlocked.Decrement(ref _count);
         }
+
+        // Drop leading keys already removed by the expiry pass.
+        while (_insertionOrder.TryPeek(out var stale) && !_seen.ContainsKey(stale))
+            _insertionOrder.TryDequeue(out _);
     }
 }

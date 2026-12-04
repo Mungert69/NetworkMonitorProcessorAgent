@@ -206,8 +206,7 @@ namespace NetworkMonitorProcessor.Services.Tests
                 new LocalProcessorStates(),
                 new Mock<ICmdProcessorProvider>().Object,
                 new DummyConnectProvider(),
-                verifier.Object,
-                new ReplayGuard());
+                verifier.Object);
 
             try
             {
@@ -253,8 +252,7 @@ namespace NetworkMonitorProcessor.Services.Tests
                 new LocalProcessorStates(),
                 new Mock<ICmdProcessorProvider>().Object,
                 new DummyConnectProvider(),
-                verifier.Object,
-                new ReplayGuard());
+                verifier.Object);
 
             try
             {

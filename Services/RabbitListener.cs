@@ -45,13 +45,13 @@ namespace NetworkMonitor.Objects.Repository
         private int _isPolling;
 
 
-        public RabbitListener(IMonitorPingProcessor monitorPingProcessor, ILogger logger, NetConnectConfig netConnectConfig, LocalProcessorStates localProcessorStates, ICmdProcessorProvider cmdProcessorProvider, IConnectProvider connectProvider, IAuthKeySignatureVerifier? authKeySignatureVerifier = null, ReplayGuard? replayGuard = null) : base(logger, DeriveSystemUrl(netConnectConfig), localProcessorStates as IRabbitListenerState)
+        public RabbitListener(IMonitorPingProcessor monitorPingProcessor, ILogger logger, NetConnectConfig netConnectConfig, LocalProcessorStates localProcessorStates, ICmdProcessorProvider cmdProcessorProvider, IConnectProvider connectProvider, IAuthKeySignatureVerifier? authKeySignatureVerifier = null) : base(logger, DeriveSystemUrl(netConnectConfig), localProcessorStates as IRabbitListenerState)
         {
             _monitorPingProcessor = monitorPingProcessor;
             _cmdProcessorProvider = cmdProcessorProvider;
             _connectProvider = connectProvider;
             _authKeySignatureVerifier = authKeySignatureVerifier ?? new AuthKeySignatureVerifier(logger, netConnectConfig);
-            _replayGuard = replayGuard ?? new ReplayGuard();
+            _replayGuard = new ReplayGuard();
             //_appID = monitorPingProcessor.AppID;
             _netConfig = netConnectConfig;
             _netConfig.OnSystemUrlChangedAsync += HandleSystemUrlChangedAsync;
