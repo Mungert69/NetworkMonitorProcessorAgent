@@ -18,12 +18,16 @@ ENV DOTNET_ROOT=/usr/share/dotnet
 ENV PATH="${DOTNET_ROOT}:${PATH}"
 
 # OS deps: .NET runtime + Chromium/Puppeteer shared libs + xvfb + xauth + bash
+# Nmap 7.98 and curl 8.23 come from trixie-backports (stable has nmap 7.95,
+# curl 8.14). Everything else stays on stable; ffmpeg is not in backports.
 RUN set -eux; \
+    echo "deb http://deb.debian.org/debian trixie-backports main" \
+        > /etc/apt/sources.list.d/trixie-backports.list; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-        wget curl gnupg ca-certificates \
+        wget gnupg ca-certificates \
         bash \
-        libcap2-bin gosu nmap chromium \
+        libcap2-bin gosu chromium \
         libasound2 \
         libatk1.0-0 \
         libatk-bridge2.0-0 \
@@ -66,6 +70,9 @@ RUN set -eux; \
         xauth \
         ffmpeg \
     ; \
+    apt-get install -y --no-install-recommends -t trixie-backports curl nmap; \
+    curl --version; \
+    nmap --version; \
     rm -rf /var/lib/apt/lists/*
 
 # Install the exact ASP.NET Core runtime required by the published application.

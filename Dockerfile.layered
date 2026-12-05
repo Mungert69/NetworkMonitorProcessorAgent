@@ -14,10 +14,14 @@ RUN groupadd -g 1654 appuser && \
     useradd -u 1654 -g 1654 -M -s /usr/sbin/nologin appuser && \
     mkdir -p /home/appuser && chown -R appuser:appuser /home/appuser
 
+# Nmap 7.98 and curl 8.23 come from trixie-backports (stable has nmap 7.95,
+# curl 8.14). Everything else stays on stable; ffmpeg is not in backports.
 RUN set -eux; \
+    echo "deb http://deb.debian.org/debian trixie-backports main" \
+      > /etc/apt/sources.list.d/trixie-backports.list; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-      wget curl gnupg ca-certificates bash libcap2-bin gosu nmap chromium \
+      wget gnupg ca-certificates bash libcap2-bin gosu chromium \
       libasound2 libatk1.0-0 libatk-bridge2.0-0 libc6 libicu76 libcairo2 \
       libcups2 libdbus-1-3 libexpat1 libfontconfig1 libgcc-s1 \
       libgdk-pixbuf-2.0-0 libglib2.0-0 libgtk-3-0 libnspr4 libnss3 \
@@ -26,6 +30,9 @@ RUN set -eux; \
       libxext6 libxfixes3 libxi6 libxrandr2 libxrender1 libxss1 \
       libxkbcommon0 libxkbcommon-x11-0 libgbm1 libvulkan1 fonts-liberation \
       xdg-utils xvfb xauth ffmpeg; \
+    apt-get install -y --no-install-recommends -t trixie-backports curl nmap; \
+    curl --version; \
+    nmap --version; \
     rm -rf /var/lib/apt/lists/*
 
 RUN set -eux; \
