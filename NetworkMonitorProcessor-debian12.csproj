@@ -7,7 +7,7 @@
     <TargetLatestRuntimePatch>true</TargetLatestRuntimePatch>
     <Nullable>enable</Nullable>
     <ContainerRepository>mungert/networkmonitorprocessor</ContainerRepository>
-    <ContainerImageTag>2.7.1</ContainerImageTag>
+    <ContainerImageTag>2.7.4</ContainerImageTag>
     <StartupObject>NetworkMonitor.Processor.Program</StartupObject>
       <IsPublishable>true</IsPublishable>
     <ProcessorPType Condition="'$(ProcessorPType)' == '' and '$(RuntimeIdentifier)' == 'linux-x64'">Linux-amd64</ProcessorPType>
