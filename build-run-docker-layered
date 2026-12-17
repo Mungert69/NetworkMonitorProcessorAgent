@@ -18,7 +18,14 @@ COMPOSE_SERVICE_NAME="networkmonitorprocessor"
 
 [ -d "./publish" ] && rm -rf ./publish
 find ./openssl/bin -type f -name '*.cs' -delete 2>/dev/null || true
-[ -f "appsettings-live.json" ] && cp appsettings-live.json appsettings.json || echo "⚠ appsettings-live.json not found (skipping copy)."
+APPSETTINGS_SRC_DIR="${APPSETTINGS_SRC_DIR:-$HOME/code/NetworkMonitor}"
+APPSETTINGS_SRC="$APPSETTINGS_SRC_DIR/appsettings-live.json"
+if [ ! -f "$APPSETTINGS_SRC" ]; then
+  echo "✗ $APPSETTINGS_SRC not found" >&2
+  exit 1
+fi
+cp "$APPSETTINGS_SRC" appsettings.json
+echo "Using appsettings from $APPSETTINGS_SRC"
 
 DOCKER_IMAGE_FULL=$(grep -m1 'image:' "$DOCKER_COMPOSE_FILE" | awk '{ print $2 }')
 DOCKER_IMAGE_NAME=$(echo "$DOCKER_IMAGE_FULL" | cut -d':' -f1)
