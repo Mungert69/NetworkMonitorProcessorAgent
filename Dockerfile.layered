@@ -144,7 +144,9 @@ RUN mkdir -p /app/openssl/bin && \
     ln -sf /usr/share/nmap/nse_main.lua /app/openssl/bin/nse_main.lua && \
     ln -s /usr/share/nmap/scripts /app/openssl/bin/scripts && \
     ln -s /usr/share/nmap/nselib /app/openssl/bin/nselib && \
-    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; chmod +x /app/entrypoint.sh; fi
+    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; fi && \
+    chmod -R a+rX /app && \
+    if [ -f /app/entrypoint.sh ]; then chmod 755 /app/entrypoint.sh; fi
 USER root
 ENTRYPOINT ["/app/entrypoint.sh"]
 
@@ -156,7 +158,9 @@ RUN mkdir -p /app/openssl/bin && \
     ln -sf /usr/share/nmap/nse_main.lua /app/openssl/bin/nse_main.lua && \
     ln -s /usr/share/nmap/scripts /app/openssl/bin/scripts && \
     ln -s /usr/share/nmap/nselib /app/openssl/bin/nselib && \
-    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; chmod +x /app/entrypoint.sh; fi
+    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; fi && \
+    chmod -R a+rX /app && \
+    if [ -f /app/entrypoint.sh ]; then chmod 755 /app/entrypoint.sh; fi
 USER root
 ENTRYPOINT ["/app/entrypoint.sh"]
 
@@ -184,7 +188,9 @@ RUN mkdir -p /app/openssl/bin && \
     ln -sf /usr/share/nmap/nse_main.lua /app/openssl/bin/nse_main.lua && \
     ln -s /usr/share/nmap/scripts /app/openssl/bin/scripts && \
     ln -s /usr/share/nmap/nselib /app/openssl/bin/nselib && \
-    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; chmod +x /app/entrypoint.sh; fi
+    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; fi && \
+    chmod -R a+rX /app && \
+    if [ -f /app/entrypoint.sh ]; then chmod 755 /app/entrypoint.sh; fi
 USER root
 ENTRYPOINT ["/app/entrypoint.sh"]
 
@@ -199,6 +205,8 @@ RUN mkdir -p /app/openssl/bin && \
     ln -sf /usr/share/nmap/nse_main.lua /app/openssl/bin/nse_main.lua && \
     ln -s /usr/share/nmap/scripts /app/openssl/bin/scripts && \
     ln -s /usr/share/nmap/nselib /app/openssl/bin/nselib && \
-    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; chmod +x /app/entrypoint.sh; fi
+    if [ -f /app/entrypoint.sh ]; then sed -i 's/\r$//' /app/entrypoint.sh; fi && \
+    chmod -R a+rX /app && \
+    if [ -f /app/entrypoint.sh ]; then chmod 755 /app/entrypoint.sh; fi
 USER root
 ENTRYPOINT ["/app/entrypoint.sh"]

@@ -106,10 +106,14 @@ RUN mkdir -p /app/openssl/bin && \
     ln -s /usr/share/nmap/scripts /app/openssl/bin/scripts && \
     ln -s /usr/share/nmap/nselib /app/openssl/bin/nselib
 
-# Ensure entrypoint is executable
+# Ensure app payload is readable/traversable regardless of builder umask,
+# and entrypoint is executable.
 RUN if [ -f /app/entrypoint.sh ]; then \
-      sed -i 's/\r$//' /app/entrypoint.sh && \
-      chmod +x /app/entrypoint.sh; \
+      sed -i 's/\r$//' /app/entrypoint.sh; \
+    fi && \
+    chmod -R a+rX /app && \
+    if [ -f /app/entrypoint.sh ]; then \
+      chmod 755 /app/entrypoint.sh; \
     fi
 
 # Start as root; entrypoint drops to appuser with ambient caps
