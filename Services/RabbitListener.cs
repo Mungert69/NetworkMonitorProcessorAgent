@@ -1374,9 +1374,11 @@ namespace NetworkMonitor.Objects.Repository
             }
             try
             {
+                ResultObj alertResult = await _monitorPingProcessor.ReconcileAlertStates(queueDicObj.MonitorAlertStates);
+                result.Message += alertResult.Message;
                 ResultObj connectResult = _monitorPingProcessor.AddMonitorIPsToQueueDic(queueDicObj);
                 result.Message += connectResult.Message;
-                result.Success = connectResult.Success;
+                result.Success = alertResult.Success && connectResult.Success;
                 result.Data = connectResult.Data;
                 if (connectResult.Success && !queueDicObj.ReplaceAllHosts)
                 {

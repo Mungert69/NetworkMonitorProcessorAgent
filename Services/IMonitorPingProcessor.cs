@@ -11,6 +11,7 @@ namespace NetworkMonitor.Processor.Services
         Task<ResultObj> Init(ProcessorInitObj initObj);
         Task<ResultObj> SetAuthKey(ProcessorInitObj processorIntiObj);
         ResultObj AddMonitorIPsToQueueDic(ProcessorQueueDicObj queueObj);
+        Task<ResultObj> ReconcileAlertStates(List<MonitorAlertStateObj>? alertStates);
         Task<ResultObj> Connect(ProcessorConnectObj connectObj);
         Task<ResultObj> WakeUp();
         List<ResultObj> UpdateAlertSent(List<int> monitorPingInfoIDs, bool alertSent);

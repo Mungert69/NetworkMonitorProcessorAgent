@@ -486,7 +486,7 @@ namespace NetworkMonitor.Processor.Services
                     _lock);
                 _logger.LogDebug(" NetConnectCollection NetConnectFactory Complete");
 
-                var alertReconcile = await ReconcileInitAlertStates(initObj.MonitorAlertStates);
+                var alertReconcile = await ReconcileAlertStates(initObj.MonitorAlertStates);
                 result.Message += alertReconcile.Message;
 
                 var monitorPingInfos = _monitorPingCollection.MonitorPingInfos.Values.ToList();
@@ -918,7 +918,7 @@ namespace NetworkMonitor.Processor.Services
             updateMonitorPingInfo.MonitorStatus.ResetDownCount();
         }
 
-        private async Task<ResultObj> ReconcileInitAlertStates(List<MonitorAlertStateObj>? alertStates)
+        public async Task<ResultObj> ReconcileAlertStates(List<MonitorAlertStateObj>? alertStates)
         {
             var result = new ResultObj { Success = true, Message = " ReconcileAlertStates : " };
             if (alertStates == null || alertStates.Count == 0)
