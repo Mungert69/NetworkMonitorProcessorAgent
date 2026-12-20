@@ -486,6 +486,9 @@ namespace NetworkMonitor.Processor.Services
                     _lock);
                 _logger.LogDebug(" NetConnectCollection NetConnectFactory Complete");
 
+                var alertReconcile = await ReconcileInitAlertStates(initObj.MonitorAlertStates);
+                result.Message += alertReconcile.Message;
+
                 var monitorPingInfos = _monitorPingCollection.MonitorPingInfos.Values.ToList();
                 _logger.LogDebug("MonitorPingInfos : {Json}", JsonUtils.WriteJsonObjectToString(monitorPingInfos));
                 _logger.LogDebug("MonitorIPs : {Json}", JsonUtils.WriteJsonObjectToString(initObj.MonitorIPs));
@@ -901,6 +904,71 @@ namespace NetworkMonitor.Processor.Services
             return results;
         }
 
+        private void ResetMonitorAlertState(MonitorPingInfo updateMonitorPingInfo)
+        {
+            if (updateMonitorPingInfo.EndPointType == "sitehash")
+            {
+                _netConnectCollection.ResetSiteHash(updateMonitorPingInfo.MonitorIPID);
+                updateMonitorPingInfo.SiteHash = null;
+            }
+            updateMonitorPingInfo.MeasurementBreach = null;
+            updateMonitorPingInfo.MonitorStatus.AlertFlag = false;
+            updateMonitorPingInfo.MonitorStatus.AlertSent = false;
+            updateMonitorPingInfo.IsDirtyDownCount = true;
+            updateMonitorPingInfo.MonitorStatus.ResetDownCount();
+        }
+
+        private async Task<ResultObj> ReconcileInitAlertStates(List<MonitorAlertStateObj>? alertStates)
+        {
+            var result = new ResultObj { Success = true, Message = " ReconcileAlertStates : " };
+            if (alertStates == null || alertStates.Count == 0)
+                return result;
+
+            var resetAlerts = new List<AlertFlagObj>();
+            await _lock.WaitAsync();
+            try
+            {
+                foreach (var alertState in alertStates)
+                {
+                    if (alertState == null)
+                        continue;
+                    var monitorPingInfo = _monitorPingCollection.MonitorPingInfos.Values
+                        .FirstOrDefault(w => w.MonitorIPID == alertState.MonitorIPID && w.AppID == AppID);
+                    if (monitorPingInfo?.MonitorStatus == null)
+                        continue;
+
+                    if (alertState.AlertFlag)
+                    {
+                        if (!monitorPingInfo.MonitorStatus.AlertFlag)
+                            monitorPingInfo.MonitorStatus.AlertFlag = true;
+                    }
+                    else if (monitorPingInfo.MonitorStatus.AlertFlag)
+                    {
+                        ResetMonitorAlertState(monitorPingInfo);
+                        resetAlerts.Add(new AlertFlagObj
+                        {
+                            ID = alertState.MonitorIPID,
+                            AppID = AppID
+                        });
+                    }
+                }
+            }
+            finally
+            {
+                _lock.Release();
+            }
+
+            if (resetAlerts.Count != 0)
+            {
+                var publishResult = await PublishRepo.AlertMessgeResetAlerts(
+                    _rabbitRepo, resetAlerts, _netConfig.AppID, _netConfig.AuthKey);
+                result.Message += publishResult.Message;
+                if (!publishResult.Success)
+                    _logger.LogError("Failed to publish init alert reset notification: {Error}", publishResult.Message);
+            }
+            return result;
+        }
+
         public async Task<List<ResultObj>> ResetAlerts(List<int> monitorIPIDs)
         {
             var results = new List<ResultObj>();
@@ -921,16 +989,7 @@ namespace NetworkMonitor.Processor.Services
                 }
                 else
                 {
-                    if (updateMonitorPingInfo.EndPointType == "sitehash")
-                    {
-                        _netConnectCollection.ResetSiteHash(updateMonitorPingInfo.MonitorIPID);
-                        updateMonitorPingInfo.SiteHash = null;
-                    }
-                    updateMonitorPingInfo.MeasurementBreach = null;
-                    updateMonitorPingInfo.MonitorStatus.AlertFlag = false;
-                    updateMonitorPingInfo.MonitorStatus.AlertSent = false;
-                    updateMonitorPingInfo.IsDirtyDownCount = true;
-                    updateMonitorPingInfo.MonitorStatus.ResetDownCount();
+                    ResetMonitorAlertState(updateMonitorPingInfo);
                     result.Success = true;
                     result.Message += " Success : updated MonitorPingInfo with MonitorIPID " + alertFlagObj.ID + " with AppID " + alertFlagObj.AppID + " . ";
                 }

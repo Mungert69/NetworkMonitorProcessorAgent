@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -350,5 +351,112 @@ public class MonitorPingProcessorTest
         Assert.Null(monitorPingCollection.MonitorPingInfos[123].SiteHash);
         Assert.Null(netConnect.MpiStatic.SiteHash);
         Assert.Contains(results, r => r.Success && r.Message.Contains("updated MonitorPingInfo with MonitorIPID 123"));
+    }
+
+    [Fact]
+    public async Task ReconcileInitAlertStates_ResetsInactiveBackendFlagsAndPublishesOnce()
+    {
+        var processor = CreateProcessor(out _, out _, out var rabbitRepoMock, out _, out _);
+        var monitors = (MonitorPingCollection)typeof(MonitorPingProcessor)
+            .GetField("_monitorPingCollection", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(processor)!;
+        var info = new MonitorPingInfo
+        {
+            MonitorIPID = 123,
+            AppID = processor.AppID,
+            MonitorStatus = new StatusObj { AlertFlag = true, AlertSent = true, DownCount = 5 },
+            MeasurementBreach = new MeasurementBreach("low", 1, 2, "ms", DateTime.UtcNow),
+            IsDirtyDownCount = false
+        };
+        monitors.MonitorPingInfos.TryAdd(123, info);
+        rabbitRepoMock.Setup(r => r.PublishAsync<AlertServiceAlertObj>(
+                "alertMessageResetAlerts", It.IsAny<AlertServiceAlertObj>(), It.IsAny<string>()))
+            .Returns(Task.CompletedTask);
+
+        var states = new List<MonitorAlertStateObj> { new() { MonitorIPID = 123, AlertFlag = false } };
+        var result = await ReconcileInitAlertStates(processor, states);
+
+        Assert.True(result.Success);
+        Assert.False(info.MonitorStatus.AlertFlag);
+        Assert.False(info.MonitorStatus.AlertSent);
+        Assert.Equal(0, info.MonitorStatus.DownCount);
+        Assert.Null(info.MeasurementBreach);
+        Assert.True(info.IsDirtyDownCount);
+        rabbitRepoMock.Verify(r => r.PublishAsync<AlertServiceAlertObj>(
+            "alertMessageResetAlerts",
+            It.Is<AlertServiceAlertObj>(obj =>
+                obj.AppID == processor.AppID &&
+                obj.AlertFlagObjs.Count == 1 &&
+                obj.AlertFlagObjs[0].ID == 123),
+            It.IsAny<string>()), Times.Once);
+
+        await ReconcileInitAlertStates(processor, states);
+        rabbitRepoMock.Verify(r => r.PublishAsync<AlertServiceAlertObj>(
+            "alertMessageResetAlerts", It.IsAny<AlertServiceAlertObj>(), It.IsAny<string>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ReconcileInitAlertStates_RestoresActiveFlagWithoutTouchingAlertSent()
+    {
+        var processor = CreateProcessor(out _, out _, out var rabbitRepoMock, out _, out _);
+        var monitors = (MonitorPingCollection)typeof(MonitorPingProcessor)
+            .GetField("_monitorPingCollection", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(processor)!;
+        var info = new MonitorPingInfo
+        {
+            MonitorIPID = 123,
+            AppID = processor.AppID,
+            MonitorStatus = new StatusObj { AlertFlag = false, AlertSent = false }
+        };
+        monitors.MonitorPingInfos.TryAdd(123, info);
+
+        var result = await ReconcileInitAlertStates(processor,
+            new List<MonitorAlertStateObj> { new() { MonitorIPID = 123, AlertFlag = true } });
+
+        Assert.True(result.Success);
+        Assert.True(info.MonitorStatus.AlertFlag);
+        Assert.False(info.MonitorStatus.AlertSent);
+        rabbitRepoMock.Verify(r => r.PublishAsync<AlertServiceAlertObj>(
+            "alertMessageResetAlerts", It.IsAny<AlertServiceAlertObj>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ReconcileInitAlertStates_DoesNotUseAlertSentOrUnknownIdsToReset()
+    {
+        var processor = CreateProcessor(out _, out _, out var rabbitRepoMock, out _, out _);
+        var monitors = (MonitorPingCollection)typeof(MonitorPingProcessor)
+            .GetField("_monitorPingCollection", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(processor)!;
+        var info = new MonitorPingInfo
+        {
+            MonitorIPID = 123,
+            AppID = processor.AppID,
+            MonitorStatus = new StatusObj { AlertFlag = false, AlertSent = true, DownCount = 3 }
+        };
+        monitors.MonitorPingInfos.TryAdd(123, info);
+
+        var result = await ReconcileInitAlertStates(processor, new List<MonitorAlertStateObj>
+        {
+            new() { MonitorIPID = 123, AlertFlag = false },
+            new() { MonitorIPID = 999, AlertFlag = false }
+        });
+
+        Assert.True(result.Success);
+        Assert.False(info.MonitorStatus.AlertFlag);
+        Assert.True(info.MonitorStatus.AlertSent);
+        Assert.Equal(3, info.MonitorStatus.DownCount);
+        rabbitRepoMock.Verify(r => r.PublishAsync<AlertServiceAlertObj>(
+            "alertMessageResetAlerts", It.IsAny<AlertServiceAlertObj>(), It.IsAny<string>()), Times.Never);
+    }
+
+    private static async Task<ResultObj> ReconcileInitAlertStates(
+        MonitorPingProcessor processor, List<MonitorAlertStateObj> states)
+    {
+        var method = typeof(MonitorPingProcessor).GetMethod(
+            "ReconcileInitAlertStates", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.NotNull(method);
+        var task = (Task<ResultObj>)method!.Invoke(processor, new object?[] { states })!;
+        return await task;
     }
 }
