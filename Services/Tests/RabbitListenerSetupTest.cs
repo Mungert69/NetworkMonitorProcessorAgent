@@ -92,9 +92,11 @@ namespace NetworkMonitorProcessor.Services.Tests
             {
                 var rabbitMQObjs = listener.InitializeRabbitMQObjs();
 
+                string routingId = ProcessorRabbitTopology.GetRoutingId("configured-processor-id");
                 Assert.Equal(22, rabbitMQObjs.Count);
-                Assert.Contains(rabbitMQObjs, obj => obj.ExchangeName == "processorAuthKeyconfigured-processor-id");
-                Assert.Contains(rabbitMQObjs, obj => obj.ExchangeName == "processorCommandconfigured-processor-id");
+                Assert.All(rabbitMQObjs, obj => Assert.Equal(ProcessorRabbitTopology.CommandsExchange, obj.ExchangeName));
+                Assert.Contains(rabbitMQObjs, obj => obj.QueueName == ProcessorRabbitTopology.BuildQueueName(routingId, "processorAuthKey"));
+                Assert.Contains(rabbitMQObjs, obj => obj.QueueName == ProcessorRabbitTopology.BuildQueueName(routingId, "processorCommand"));
             }
             finally
             {
@@ -115,14 +117,8 @@ namespace NetworkMonitorProcessor.Services.Tests
             {
                 var rabbitMQObjs = listener.InitializeRabbitMQObjs();
 
-                Assert.Equal(44, rabbitMQObjs.Count);
-                var legacyObjs = rabbitMQObjs.Where(obj => !obj.IsOptional).ToList();
-                var v2Objs = rabbitMQObjs.Where(obj => obj.IsOptional).ToList();
-                Assert.Equal(22, legacyObjs.Count);
-                Assert.Contains(legacyObjs, obj =>
-                    obj.ExchangeName == "processorCommand" + appId);
-                Assert.Equal(22, v2Objs.Count);
-                Assert.All(v2Objs, obj =>
+                Assert.Equal(22, rabbitMQObjs.Count);
+                Assert.All(rabbitMQObjs, obj =>
                 {
                     Assert.Equal(ProcessorRabbitTopology.CommandsExchange, obj.ExchangeName);
                     Assert.Equal(RabbitMQ.Client.ExchangeType.Topic, obj.Type);
@@ -130,12 +126,12 @@ namespace NetworkMonitorProcessor.Services.Tests
                         "monitorProcessor.queue." + routingId + ".",
                         obj.QueueName);
                     Assert.True(obj.UseExplicitQueueName);
-                    Assert.True(obj.IsOptional);
+                    Assert.False(obj.IsOptional);
                     Assert.False(obj.DeclareExchange);
                     Assert.Single(obj.RoutingKeys);
                     Assert.StartsWith(routingId + ".", obj.RoutingKeys[0]);
                 });
-                Assert.Contains(v2Objs, obj =>
+                Assert.Contains(rabbitMQObjs, obj =>
                     obj.QueueName == "monitorProcessor.queue." + routingId + ".processorCommand" &&
                     obj.RoutingKeys[0] == routingId + ".processorCommand");
             }
@@ -276,7 +272,7 @@ namespace NetworkMonitorProcessor.Services.Tests
 
         private static InspectableRabbitListener CreateInspectableListener(
             string appId,
-            int topologyVersion = ProcessorRabbitTopology.LegacyVersion)
+            int topologyVersion = ProcessorRabbitTopology.Version)
         {
             var settings = new Dictionary<string, string?>
             {

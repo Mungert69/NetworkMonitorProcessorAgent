@@ -132,148 +132,39 @@ namespace NetworkMonitor.Objects.Repository
                 return;
             }
 
-            _rabbitMQObjs.Add(new RabbitMQObj()
+            string processorRoutingId = ProcessorRabbitTopology.GetRoutingId(_netConfig.AppID);
+            var operations = new (string Operation, int MessageTimeout)[]
             {
-                ExchangeName = "processorConnect" + _netConfig.AppID,
-                FuncName = "processorConnect",
-                MessageTimeout = 60000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
+                ("processorConnect", 60000),
+                ("removePingInfos", 60000),
+                ("processorInit", 0),
+                ("processorAlertFlag", 0),
+                ("processorAlertSent", 0),
+                ("processorQueueDic", 0),
+                ("processorResetAlerts", 0),
+                ("processorWakeUp", 60000),
+                ("processorAuthKey", 600000),
+                ("processorUserEvent", 600000),
+                ("processorScan", 6000000),
+                ("processorCommand", 6000000),
+                ("cancelCommand", 6000000),
+                ("addCmdProcessor", 120000),
+                ("deleteCmdProcessor", 120000),
+                ("getCmdProcessorHelp", 120000),
+                ("getCmdProcessorList", 120000),
+                ("getCmdProcessorSource", 120000),
+                ("addConnect", 120000),
+                ("deleteConnect", 120000),
+                ("getConnectList", 120000),
+                ("getConnectSource", 120000)
+            };
+            foreach (var (operation, messageTimeout) in operations)
             {
-                ExchangeName = "removePingInfos" + _netConfig.AppID,
-                FuncName = "removePingInfos",
-                MessageTimeout = 60000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "processorInit" + _netConfig.AppID,
-                FuncName = "processorInit"
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "processorAlertFlag" + _netConfig.AppID,
-                FuncName = "processorAlertFlag"
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "processorAlertSent" + _netConfig.AppID,
-                FuncName = "processorAlertSent"
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "processorQueueDic" + _netConfig.AppID,
-                FuncName = "processorQueueDic"
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "processorResetAlerts" + _netConfig.AppID,
-                FuncName = "processorResetAlerts"
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "processorWakeUp" + _netConfig.AppID,
-                FuncName = "processorWakeUp",
-                MessageTimeout = 60000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "processorAuthKey" + _netConfig.AppID,
-                FuncName = "processorAuthKey",
-                MessageTimeout = 600000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "processorUserEvent" + _netConfig.AppID,
-                FuncName = "processorUserEvent",
-                MessageTimeout = 600000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "processorScan" + _netConfig.AppID,
-                FuncName = "processorScan",
-                MessageTimeout = 6000000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "processorCommand" + _netConfig.AppID,
-                FuncName = "processorCommand",
-                MessageTimeout = 6000000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "cancelCommand" + _netConfig.AppID,
-                FuncName = "cancelCommand",
-                MessageTimeout = 6000000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "addCmdProcessor" + _netConfig.AppID,
-                FuncName = "addCmdProcessor",
-                MessageTimeout = 120000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "deleteCmdProcessor" + _netConfig.AppID,
-                FuncName = "deleteCmdProcessor",
-                MessageTimeout = 120000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "getCmdProcessorHelp" + _netConfig.AppID,
-                FuncName = "getCmdProcessorHelp",
-                MessageTimeout = 120000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "getCmdProcessorList" + _netConfig.AppID,
-                FuncName = "getCmdProcessorList",
-                MessageTimeout = 120000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "getCmdProcessorSource" + _netConfig.AppID,
-                FuncName = "getCmdProcessorSource",
-                MessageTimeout = 120000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "addConnect" + _netConfig.AppID,
-                FuncName = "addConnect",
-                MessageTimeout = 120000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "deleteConnect" + _netConfig.AppID,
-                FuncName = "deleteConnect",
-                MessageTimeout = 120000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "getConnectList" + _netConfig.AppID,
-                FuncName = "getConnectList",
-                MessageTimeout = 120000
-            });
-            _rabbitMQObjs.Add(new RabbitMQObj()
-            {
-                ExchangeName = "getConnectSource" + _netConfig.AppID,
-                FuncName = "getConnectSource",
-                MessageTimeout = 120000
-            });
-
-            if (_netConfig.RabbitTopologyVersion == ProcessorRabbitTopology.Version)
-            {
-                string processorRoutingId = ProcessorRabbitTopology.GetRoutingId(_netConfig.AppID);
-                var v2Objects = _rabbitMQObjs.Select(legacyObj =>
+                _rabbitMQObjs.Add(new RabbitMQObj
                 {
-                    string operation = legacyObj.FuncName;
-                    return new RabbitMQObj
-                    {
                     ExchangeName = ProcessorRabbitTopology.CommandsExchange,
-                    QueueName = ProcessorRabbitTopology.BuildQueueName(
-                        processorRoutingId,
-                        operation),
+                    QueueName = ProcessorRabbitTopology.BuildQueueName(processorRoutingId, operation),
                     UseExplicitQueueName = true,
-                    IsOptional = true,
                     DeclareExchange = false,
                     RoutingKeys = new List<string>
                     {
@@ -281,12 +172,9 @@ namespace NetworkMonitor.Objects.Repository
                     },
                     Type = ExchangeType.Topic,
                     FuncName = operation,
-                    MessageTimeout = legacyObj.MessageTimeout
-                    };
-                }).ToList();
-                _rabbitMQObjs.AddRange(v2Objects);
+                    MessageTimeout = messageTimeout
+                });
             }
-
         }
         protected override async Task<ResultObj> DeclareConsumers()
         {
@@ -297,12 +185,8 @@ namespace NetworkMonitor.Objects.Repository
                 {
                     if (rabbitMQObj.ConnectChannel == null || !rabbitMQObj.ConnectChannel.IsOpen)
                     {
-                        if (!rabbitMQObj.IsOptional)
-                        {
-                            throw new InvalidOperationException(
-                                $"Mandatory RabbitMQ channel for {rabbitMQObj.ExchangeName} is unavailable.");
-                        }
-                        return;
+                        throw new InvalidOperationException(
+                            $"RabbitMQ channel for {rabbitMQObj.QueueName} is unavailable.");
                     }
 
                     rabbitMQObj.Consumer = new AsyncEventingBasicConsumer(rabbitMQObj.ConnectChannel);
@@ -463,18 +347,7 @@ namespace NetworkMonitor.Objects.Repository
                             break;
                     }
                 });
-                bool v2Requested = _netConfig.RabbitTopologyVersion == ProcessorRabbitTopology.Version;
-                var v2Objects = _rabbitMQObjs.Where(obj => obj.IsOptional).ToList();
-                bool v2Ready = v2Requested && v2Objects.Count > 0 &&
-                    v2Objects.All(obj => obj.ConnectChannel?.IsOpen == true && obj.Consumer != null);
-                _netConfig.ActiveRabbitTopologyVersion = v2Ready
-                    ? ProcessorRabbitTopology.Version
-                    : ProcessorRabbitTopology.LegacyVersion;
-                if (v2Requested && !v2Ready)
-                {
-                    _logger.LogWarning(
-                        "RabbitMQ v2 topology is unavailable with the current credentials; legacy consumers remain active.");
-                }
+                _netConfig.ActiveRabbitTopologyVersion = ProcessorRabbitTopology.Version;
                 result.Success = true;
                 result.Message += " Success : Declared all consumers ";
             }
