@@ -94,6 +94,7 @@ public class MonitorPingProcessorTest
 
     [Theory]
     [InlineData("", false)]
+    [InlineData("none", false)]
     [InlineData("test-auth-key", true)]
     public async Task StartupHostConfigRequestRequiresRegisteredProcessor(string authKey, bool expected)
     {
@@ -106,6 +107,20 @@ public class MonitorPingProcessorTest
                 It.Is<ProcessorInitObj>(ready => ready.IsProcessorReady && ready.RequestHostConfig &&
                     ready.OldestDateStartedUtc == null), ""),
             expected ? Times.Once() : Times.Never());
+    }
+
+    [Fact]
+    public async Task StartupHostConfigRequestSkipsGeneratedBootstrapAppId()
+    {
+        using var processor = CreateProcessor(out _, out _, out var rabbitRepo, out _, out var config);
+        typeof(NetConnectConfig).GetField("_appID", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(config, "6f758d64-0284-4f90-b23a-2016772fcdaf-usersetup");
+        config.AuthKey = "test-auth-key";
+
+        await processor.RequestStartupHostConfigAsync();
+
+        rabbitRepo.Verify(repo => repo.PublishAsync("processorReady",
+            It.IsAny<ProcessorInitObj>(), It.IsAny<string>()), Times.Never());
     }
 
     [Fact]

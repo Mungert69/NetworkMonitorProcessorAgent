@@ -68,10 +68,13 @@ namespace NetworkMonitorProcessor.Services.Tests
             Assert.NotNull(listener);
         }
 
-        [Fact]
-        public void RabbitListener_DoesNotCreateConsumers_ForBootstrapAppId()
+        [Theory]
+        [InlineData("usersetup")]
+        [InlineData("usersetup-workstation")]
+        [InlineData("6f758d64-0284-4f90-b23a-2016772fcdaf-usersetup")]
+        public void RabbitListener_DoesNotCreateConsumers_ForBootstrapAppId(string appId)
         {
-            var listener = CreateInspectableListener("usersetup");
+            var listener = CreateInspectableListener(appId);
 
             try
             {

@@ -40,15 +40,11 @@ namespace NetworkMonitor.Processor.Services
         private readonly SemaphoreSlim _configPersistenceLock = new(1, 1);
         private readonly IReadOnlyList<ProtectedParameter> _protectedParameters;
 
-        // While the processor is still in unauthenticated bootstrap (AppID "usersetup" and no
-        // AuthKey yet), RabbitMQ only permits writes to usersetup.*, processorReady,
-        // userUpdateProcessor and changeProcessorAppID — not dataUpdateMonitorPingInfos.
-        // Publishing to dataUpdateMonitorPingInfos here ACCESS_REFUSes and closes the AMQP
-        // channel, which then cascades into an AlreadyClosedException on the immediately
-        // following ProcessorReady publish. Skip the state save until auth completes.
+        // While the processor is still in unauthenticated bootstrap (AppID "usersetup" or
+        // a generated "*-usersetup" AppID, or a placeholder AuthKey), stay silent on
+        // RabbitMQ until AuthService installs the real AppID, user and AuthKey.
         private bool IsBootstrap =>
-            string.IsNullOrWhiteSpace(_netConfig.AuthKey) ||
-            string.Equals(_netConfig.AppID, "usersetup", StringComparison.Ordinal);
+            BootstrapSetup.IsBootstrap(_netConfig.AppID, _netConfig.AuthKey);
 
         private static readonly TimeSpan MemoryTelemetryInterval = TimeSpan.FromMinutes(1);
         private static long _nextMemoryTelemetryUtcTicks = DateTime.MinValue.Ticks;
@@ -129,19 +125,22 @@ namespace NetworkMonitor.Processor.Services
                 _processorStates.RunningMessage = " Success : Agent shutdown ";
 
                 _logger.LogInformation(" Saving MonitorPingInfos to state");
-                await PublishRepo.MonitorPingInfos(
-                    _logger,
-                    _rabbitRepo,
-                    _monitorPingCollection.MonitorPingInfos.Values.ToList(),
-                    _removeMonitorPingInfoIDs,
-                    new List<RemovePingInfo>(),
-                    _swapMonitorPingInfos,
-                    _monitorPingCollection.PingInfos.Values.ToList(),
-                    _netConfig.AppID,
-                    _piIDKey,
-                    true,
-                    _fileRepo,
-                    _netConfig.AuthKey);
+                if (!IsBootstrap)
+                {
+                    await PublishRepo.MonitorPingInfos(
+                        _logger,
+                        _rabbitRepo,
+                        _monitorPingCollection.MonitorPingInfos.Values.ToList(),
+                        _removeMonitorPingInfoIDs,
+                        new List<RemovePingInfo>(),
+                        _swapMonitorPingInfos,
+                        _monitorPingCollection.PingInfos.Values.ToList(),
+                        _netConfig.AppID,
+                        _piIDKey,
+                        true,
+                        _fileRepo,
+                        _netConfig.AuthKey);
+                }
             }
             catch (Exception e)
             {
@@ -151,7 +150,7 @@ namespace NetworkMonitor.Processor.Services
             try
             {
                 _logger.LogInformation(" Sending ProcessorReady = false");
-                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, false, _netConfig.ActiveRabbitTopologyVersion);
+                await PublishProcessorReadyAsync(false);
                 _logger.LogInformation(" Success : Published event ProcessorItitObj.IsProcessorReady = false");
             }
             catch (Exception e)
@@ -494,19 +493,22 @@ namespace NetworkMonitor.Processor.Services
                 _logger.LogDebug("MonitorIPs : {Json}", JsonUtils.WriteJsonObjectToString(initObj.MonitorIPs));
                 _logger.LogDebug("PingParams : {Json}", JsonUtils.WriteJsonObjectToString(initObj.PingParams));
 
-                await PublishRepo.MonitorPingInfosLowPriorityThread(
-                    _logger,
-                    _rabbitRepo,
-                    monitorPingInfos,
-                    _removeMonitorPingInfoIDs,
-                    new List<RemovePingInfo>(),
-                    _swapMonitorPingInfos,
-                    stateSetup.CurrentPingInfos,
-                    _netConfig.AppID,
-                    _piIDKey,
-                    false,
-                    _fileRepo,
-                    _netConfig.AuthKey);
+                if (!IsBootstrap)
+                {
+                    await PublishRepo.MonitorPingInfosLowPriorityThread(
+                        _logger,
+                        _rabbitRepo,
+                        monitorPingInfos,
+                        _removeMonitorPingInfoIDs,
+                        new List<RemovePingInfo>(),
+                        _swapMonitorPingInfos,
+                        stateSetup.CurrentPingInfos,
+                        _netConfig.AppID,
+                        _piIDKey,
+                        false,
+                        _fileRepo,
+                        _netConfig.AuthKey);
+                }
             }
             catch (Exception e)
             {
@@ -517,7 +519,7 @@ namespace NetworkMonitor.Processor.Services
             finally
             {
                 // publish readiness based on success
-                await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, result.Success, _netConfig.ActiveRabbitTopologyVersion);
+                await PublishProcessorReadyAsync(result.Success);
             }
 
             try
@@ -659,7 +661,7 @@ namespace NetworkMonitor.Processor.Services
             LogMemoryTelemetryFromProcessorLoop();
 
             _logger.LogDebug(" ProcessorConnectObj : {Json}", JsonUtils.WriteJsonObjectToString(connectObj));
-            await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, false, _netConfig.ActiveRabbitTopologyVersion);
+            await PublishProcessorReadyAsync(false);
 
             result.Success = false;
             result.Message = " SERVICE : MonitorPingProcessor.Connect() ";
@@ -676,7 +678,7 @@ namespace NetworkMonitor.Processor.Services
                 _processorStates.ConnectRunningMessage = result.Message;
                 try
                 {
-                    await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
+                    await PublishProcessorReadyAsync(true);
                     return result;
                 }
                 finally { _cycleLifecycle?.CompleteCycle(); }
@@ -717,7 +719,7 @@ namespace NetworkMonitor.Processor.Services
                                 "Skipping MonitorPingInfos state save to dataUpdateMonitorPingInfos during bootstrap (usersetup) to avoid closing the RabbitMQ channel.");
                         }
 
-                        await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
+                        await PublishProcessorReadyAsync(true);
                     }
                     catch (Exception e)
                     {
@@ -817,7 +819,7 @@ namespace NetworkMonitor.Processor.Services
                         }
                     }
 
-                    await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
+                    await PublishProcessorReadyAsync(true);
                 }
                 finally { _cycleLifecycle?.CompleteCycle(); }
             }
@@ -1018,7 +1020,7 @@ namespace NetworkMonitor.Processor.Services
                 }
                 else
                 {
-                    await PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true, _netConfig.ActiveRabbitTopologyVersion);
+                    await PublishProcessorReadyAsync(true);
                     result.Message += "Received WakeUp so Published event processorReady = true";
                     result.Success = true;
                 }
@@ -1253,16 +1255,31 @@ namespace NetworkMonitor.Processor.Services
 
         public Task RequestStartupHostConfigAsync()
         {
-            if (string.IsNullOrWhiteSpace(_netConfig.AuthKey) ||
-                string.Equals(_netConfig.AppID, "usersetup", StringComparison.Ordinal))
+            if (IsBootstrap)
                 return Task.CompletedTask;
 
             var oldestDateStartedUtc = _monitorPingCollection.MonitorPingInfos.Values
                 .Where(info => info.PacketsSent > 0)
                 .Min(info => (DateTimeOffset?)info.DateStarted);
-            return PublishRepo.ProcessorReady(_logger, _rabbitRepo, _netConfig.AppID, true,
-                _netConfig.ActiveRabbitTopologyVersion, requestHostConfig: true,
-                oldestDateStartedUtc: oldestDateStartedUtc);
+            return PublishProcessorReadyAsync(true, requestHostConfig: true, oldestDateStartedUtc: oldestDateStartedUtc);
+        }
+
+        private Task PublishProcessorReadyAsync(
+            bool isReady,
+            bool requestHostConfig = false,
+            DateTimeOffset? oldestDateStartedUtc = null)
+        {
+            if (IsBootstrap)
+                return Task.CompletedTask;
+
+            return PublishRepo.ProcessorReady(
+                _logger,
+                _rabbitRepo,
+                _netConfig.AppID,
+                isReady,
+                _netConfig.ActiveRabbitTopologyVersion,
+                requestHostConfig,
+                oldestDateStartedUtc);
         }
 
         public ResultObj AddMonitorIPsToQueueDic(ProcessorQueueDicObj queueDicObj)
