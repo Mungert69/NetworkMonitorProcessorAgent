@@ -123,7 +123,7 @@ namespace NetworkMonitor.Objects.Repository
             // A fresh device-auth processor only publishes bootstrap requests. The
             // listener is reconnected after AuthService installs its real AppID and
             // OAuth RabbitMQ connection, so it must not consume shared setup messages.
-            if (BootstrapSetup.IsBootstrapAppId(_netConfig.AppID))
+            if (ProcessorBootstrap.IsBootstrapAppId(_netConfig.AppID))
             {
                 _logger.LogInformation(
                     "Processor is in bootstrap setup mode; inbound RabbitMQ consumers will not be created.");

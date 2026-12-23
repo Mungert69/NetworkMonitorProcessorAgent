@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using NetworkMonitor.Objects;
 using NetworkMonitor.Objects.Repository;
+using NetworkMonitor.Objects.Repository.Helpers;
 using NetworkMonitor.Utils;
 using NetworkMonitor.Utils.Helpers;
 using NetworkMonitor.Objects.ServiceMessage;
@@ -44,7 +45,7 @@ namespace NetworkMonitor.Processor.Services
         // a generated "*-usersetup" AppID, or a placeholder AuthKey), stay silent on
         // RabbitMQ until AuthService installs the real AppID, user and AuthKey.
         private bool IsBootstrap =>
-            BootstrapSetup.IsBootstrap(_netConfig.AppID, _netConfig.AuthKey);
+            ProcessorBootstrap.IsBootstrap(_netConfig.AppID, _netConfig.AuthKey);
 
         private static readonly TimeSpan MemoryTelemetryInterval = TimeSpan.FromMinutes(1);
         private static long _nextMemoryTelemetryUtcTicks = DateTime.MinValue.Ticks;

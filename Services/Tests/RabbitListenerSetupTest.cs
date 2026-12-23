@@ -70,7 +70,6 @@ namespace NetworkMonitorProcessor.Services.Tests
 
         [Theory]
         [InlineData("usersetup")]
-        [InlineData("usersetup-workstation")]
         [InlineData("6f758d64-0284-4f90-b23a-2016772fcdaf-usersetup")]
         public void RabbitListener_DoesNotCreateConsumers_ForBootstrapAppId(string appId)
         {
@@ -86,16 +85,18 @@ namespace NetworkMonitorProcessor.Services.Tests
             }
         }
 
-        [Fact]
-        public void RabbitListener_CreatesConsumers_ForConfiguredAppId()
+        [Theory]
+        [InlineData("configured-processor-id")]
+        [InlineData("usersetup-workstation")]
+        public void RabbitListener_CreatesConsumers_ForNonBootstrapAppId(string appId)
         {
-            var listener = CreateInspectableListener("configured-processor-id");
+            var listener = CreateInspectableListener(appId);
 
             try
             {
                 var rabbitMQObjs = listener.InitializeRabbitMQObjs();
 
-                string routingId = ProcessorRabbitTopology.GetRoutingId("configured-processor-id");
+                string routingId = ProcessorRabbitTopology.GetRoutingId(appId);
                 Assert.Equal(22, rabbitMQObjs.Count);
                 Assert.All(rabbitMQObjs, obj => Assert.Equal(ProcessorRabbitTopology.CommandsExchange, obj.ExchangeName));
                 Assert.Contains(rabbitMQObjs, obj => obj.QueueName == ProcessorRabbitTopology.BuildQueueName(routingId, "processorAuthKey"));
