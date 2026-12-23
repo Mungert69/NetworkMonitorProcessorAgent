@@ -22,6 +22,7 @@ namespace NetworkMonitorProcessor.Services.Tests
         public Task<ResultObj> DeleteConnect(NetworkMonitor.Objects.ServiceMessage.ProcessorScanDataObj processorScanDataObj) => Task.FromResult(new ResultObj());
         public Task PublishAckMessage(NetworkMonitor.Objects.ServiceMessage.ProcessorScanDataObj processorScanDataObj) => Task.CompletedTask;
         public Task<ResultObj> PublishConnectList(NetworkMonitor.Objects.ServiceMessage.ProcessorScanDataObj processorScanDataObj) => Task.FromResult(new ResultObj());
+        public Task<ResultObj> PublishScanProcessorDataObj(NetworkMonitor.Objects.ServiceMessage.ProcessorScanDataObj processorScanDataObj) => Task.FromResult(new ResultObj());
         public Task<ResultObj> PublishSourceCode(NetworkMonitor.Objects.ServiceMessage.ProcessorScanDataObj processorScanDataObj) => Task.FromResult(new ResultObj());
         public Task<ResultObj> Setup() => Task.FromResult(new ResultObj());
     }

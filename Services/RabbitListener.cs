@@ -11,6 +11,7 @@ using System.Linq;
 using NetworkMonitor.Utils;
 using NetworkMonitor.Utils.Helpers;
 using NetworkMonitor.Objects.Repository.Helpers;
+using NetworkMonitor.Security;
 using Microsoft.Extensions.Logging;
 namespace NetworkMonitor.Objects.Repository
 {
@@ -36,6 +37,7 @@ namespace NetworkMonitor.Objects.Repository
         private ICmdProcessorProvider _cmdProcessorProvider;
         private IConnectProvider _connectProvider;
         private IAuthKeySignatureVerifier _authKeySignatureVerifier;
+        private readonly ISensitiveOperationGate _sensitiveOperationGate;
         private readonly ReplayGuard _replayGuard;
         private NetConnectConfig _netConfig;
         private System.Timers.Timer _pollingTimer;
@@ -43,11 +45,12 @@ namespace NetworkMonitor.Objects.Repository
         private int _isPolling;
 
 
-        public RabbitListener(IMonitorPingProcessor monitorPingProcessor, ILogger logger, NetConnectConfig netConnectConfig, LocalProcessorStates localProcessorStates, ICmdProcessorProvider cmdProcessorProvider, IConnectProvider connectProvider, IAuthKeySignatureVerifier? authKeySignatureVerifier = null) : base(logger, DeriveSystemUrl(netConnectConfig), localProcessorStates as IRabbitListenerState)
+        public RabbitListener(IMonitorPingProcessor monitorPingProcessor, ILogger logger, NetConnectConfig netConnectConfig, LocalProcessorStates localProcessorStates, ICmdProcessorProvider cmdProcessorProvider, IConnectProvider connectProvider, IAuthKeySignatureVerifier? authKeySignatureVerifier = null, ISensitiveOperationGate? sensitiveOperationGate = null) : base(logger, DeriveSystemUrl(netConnectConfig), localProcessorStates as IRabbitListenerState)
         {
             _monitorPingProcessor = monitorPingProcessor;
             _cmdProcessorProvider = cmdProcessorProvider;
             _connectProvider = connectProvider;
+            _sensitiveOperationGate = sensitiveOperationGate ?? new DisabledSensitiveOperationGate();
             _authKeySignatureVerifier = authKeySignatureVerifier ?? new AuthKeySignatureVerifier(logger, netConnectConfig);
             _replayGuard = new ReplayGuard();
             //_appID = monitorPingProcessor.AppID;
@@ -382,6 +385,36 @@ namespace NetworkMonitor.Objects.Repository
             return false;
         }
 
+        private async Task<ResultObj?> AuthorizeSensitiveOperationAsync(
+            string operation,
+            ProcessorScanDataObj processorScanDataObj,
+            ResultObj result)
+        {
+            var decision = await _sensitiveOperationGate.AuthorizeAsync(new SensitiveOperationRequest
+            {
+                Operation = operation,
+                Type = processorScanDataObj.Type ?? string.Empty,
+                Arguments = processorScanDataObj.Arguments ?? string.Empty,
+                UseDefaultEndpoint = processorScanDataObj.UseDefaultEndpoint,
+                CallingService = processorScanDataObj.CallingService,
+                AgentId = processorScanDataObj.AgentID,
+                MessageId = processorScanDataObj.MessageID
+            }).ConfigureAwait(false);
+
+            if (decision.Allowed)
+            {
+                return null;
+            }
+
+            result.Success = false;
+            result.Message += $"Error : {decision.Reason}. ";
+            processorScanDataObj.ScanCommandOutput = result.Message;
+            processorScanDataObj.ScanCommandSuccess = false;
+            _logger.LogWarning("Sensitive operation {Operation}/{Type} denied: {Reason}",
+                operation, processorScanDataObj.Type, decision.Reason);
+            return result;
+        }
+
         public ResultObj Connect(ProcessorConnectObj? connectObj)
         {
             ResultObj result = new ResultObj();
@@ -523,6 +556,12 @@ namespace NetworkMonitor.Objects.Repository
                 result.Message += $"Error : cmd_processor_type was null or empty.";
                 _logger.LogError(result.Message);
                 return result;
+            }
+            var deniedResult = await AuthorizeSensitiveOperationAsync("processorCommand", processorScanDataObj, result);
+            if (deniedResult != null)
+            {
+                await _cmdProcessorProvider.PublishScanProcessorDataObj(processorScanDataObj);
+                return deniedResult;
             }
             var processor = _cmdProcessorProvider.GetProcessor(processorType);
             if (processor == null)
@@ -944,6 +983,13 @@ namespace NetworkMonitor.Objects.Repository
                     return result;
                 }
 
+                var deniedResult = await AuthorizeSensitiveOperationAsync("addConnect", processorScanDataObj, result);
+                if (deniedResult != null)
+                {
+                    await _connectProvider.PublishScanProcessorDataObj(processorScanDataObj);
+                    return deniedResult;
+                }
+
                 await _connectProvider.PublishAckMessage(processorScanDataObj);
                 result = await _connectProvider.AddConnect(processorScanDataObj);
                 _logger.LogInformation(result.Message);
@@ -1016,6 +1062,14 @@ namespace NetworkMonitor.Objects.Repository
                     return result;
 
                 }
+
+                var deniedResult = await AuthorizeSensitiveOperationAsync("addCmdProcessor", processorScanDataObj, result);
+                if (deniedResult != null)
+                {
+                    await _cmdProcessorProvider.PublishScanProcessorDataObj(processorScanDataObj);
+                    return deniedResult;
+                }
+
                 await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
                 result = await _cmdProcessorProvider.AddCmdProcessor(processorScanDataObj);
                 _logger.LogInformation(result.Message);
@@ -1051,6 +1105,12 @@ namespace NetworkMonitor.Objects.Repository
                 _logger.LogError(result.Message);
                 return result;
 
+            }
+            var deniedResult = await AuthorizeSensitiveOperationAsync("processorScan", processorScanDataObj, result);
+            if (deniedResult != null)
+            {
+                await _cmdProcessorProvider.PublishScanProcessorDataObj(processorScanDataObj);
+                return deniedResult;
             }
             try
             {

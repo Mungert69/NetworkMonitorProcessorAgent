@@ -1,0 +1,190 @@
+using System;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Moq;
+using NetworkMonitor.Connection;
+using NetworkMonitor.Objects;
+using NetworkMonitor.Objects.Repository;
+using NetworkMonitor.Objects.ServiceMessage;
+using NetworkMonitor.Processor.Services;
+using NetworkMonitor.Security;
+using Xunit;
+
+namespace NetworkMonitorProcessor.Services.Tests;
+
+public class RabbitListenerSecurityGateTests
+{
+    private static (RabbitListener listener, Mock<ICmdProcessorProvider> cmdProvider, Mock<IConnectProvider> connectProvider, Mock<ISensitiveOperationGate> gate)
+        CreateListener(bool gateAllowed)
+    {
+        var logger = Mock.Of<ILogger>();
+        var monitor = new Mock<IMonitorPingProcessor>().Object;
+        var config = new NetConnectConfig(new ConfigurationBuilder().Build(), "TestSection");
+        config.AuthKey = "test-auth";
+        var states = new LocalProcessorStates();
+
+        var cmdProvider = new Mock<ICmdProcessorProvider>();
+        cmdProvider.Setup(p => p.PublishScanProcessorDataObj(It.IsAny<ProcessorScanDataObj>()))
+            .ReturnsAsync(new ResultObj { Success = true });
+        var connectProvider = new Mock<IConnectProvider>();
+        connectProvider.Setup(p => p.PublishScanProcessorDataObj(It.IsAny<ProcessorScanDataObj>()))
+            .ReturnsAsync(new ResultObj { Success = true });
+
+        var gate = new Mock<ISensitiveOperationGate>();
+        gate.Setup(g => g.AuthorizeAsync(It.IsAny<SensitiveOperationRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(gateAllowed
+                ? ApprovalDecision.Allow("allowed by test")
+                : ApprovalDecision.Deny("Denied by test gate"));
+
+        var signatureVerifier = new Mock<IAuthKeySignatureVerifier>();
+        signatureVerifier.Setup(v => v.VerifyBackendMessageAsync(
+                It.IsAny<string>(), It.IsAny<IBackendSignedMessage>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var listener = new RabbitListener(
+            monitor,
+            logger,
+            config,
+            states,
+            cmdProvider.Object,
+            connectProvider.Object,
+            signatureVerifier.Object,
+            gate.Object);
+
+        return (listener, cmdProvider, connectProvider, gate);
+    }
+
+    private static ProcessorScanDataObj CreatePayload(string operation, string type, string arguments = "-sV 10.0.0.5") => new()
+    {
+        AuthKey = "test-auth",
+        Type = type,
+        Arguments = arguments,
+        BackendSignature = Guid.NewGuid().ToString("N"),
+        CallingService = "test-service",
+        AgentID = "agent-1"
+    };
+
+    [Fact]
+    public async Task ProcessorCommand_DeniedByGate_DoesNotExecuteOrAck()
+    {
+        var (listener, cmdProvider, _, gate) = CreateListener(gateAllowed: false);
+        try
+        {
+            var payload = CreatePayload("processorCommand", "Nmap");
+
+            var result = await listener.ProcessorCommand(payload);
+
+            Assert.False(result.Success);
+            Assert.Contains("Denied by test gate", result.Message);
+            gate.Verify(g => g.AuthorizeAsync(
+                It.Is<SensitiveOperationRequest>(r => r.Operation == "processorCommand" && r.Type == "Nmap"),
+                It.IsAny<CancellationToken>()), Times.Once);
+            cmdProvider.Verify(p => p.GetProcessor(It.IsAny<string>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishScanProcessorDataObj(It.IsAny<ProcessorScanDataObj>()), Times.Once);
+            Assert.False(payload.ScanCommandSuccess);
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ProcessorCommand_AllowedByGate_ProceedsToProcessor()
+    {
+        var (listener, cmdProvider, _, gate) = CreateListener(gateAllowed: true);
+        try
+        {
+            var processor = new Mock<ICmdProcessor>();
+            processor.Setup(p => p.QueueCommand(It.IsAny<CancellationTokenSource>(), It.IsAny<ProcessorScanDataObj>()))
+                .ReturnsAsync(new ResultObj { Success = true, Message = "ram" });
+            cmdProvider.Setup(p => p.GetProcessor("Nmap")).Returns(processor.Object);
+
+            var payload = CreatePayload("processorCommand", "Nmap");
+
+            var result = await listener.ProcessorCommand(payload);
+
+            Assert.True(result.Success);
+            gate.Verify(g => g.AuthorizeAsync(It.IsAny<SensitiveOperationRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+            cmdProvider.Verify(p => p.PublishAckMessage(payload), Times.Once);
+            processor.Verify(p => p.QueueCommand(It.IsAny<CancellationTokenSource>(), payload), Times.Once);
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ProcessorScan_DeniedByGate_DoesNotStartScan()
+    {
+        var (listener, cmdProvider, _, _) = CreateListener(gateAllowed: false);
+        try
+        {
+            var payload = CreatePayload("processorScan", string.Empty);
+            payload.UseDefaultEndpoint = true;
+
+            var result = await listener.ProcessorScan(payload);
+
+            Assert.False(result.Success);
+            Assert.Contains("Denied by test gate", result.Message);
+            cmdProvider.Verify(p => p.GetProcessor(It.IsAny<string>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task AddCmdProcessor_DeniedByGate_DoesNotCompileOrRegisterCode()
+    {
+        var (listener, cmdProvider, _, _) = CreateListener(gateAllowed: false);
+        try
+        {
+            var payload = CreatePayload("addCmdProcessor", "MyProcessor", "namespace Example { }");
+            var method = typeof(RabbitListener).GetMethod("AddCmdProcessor", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            var task = (Task<ResultObj>)method.Invoke(listener, new object?[] { payload })!;
+            var result = await task;
+
+            Assert.False(result.Success);
+            cmdProvider.Verify(p => p.AddCmdProcessor(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task AddConnect_DeniedByGate_DoesNotCompileOrRegisterCode()
+    {
+        var (listener, _, connectProvider, _) = CreateListener(gateAllowed: false);
+        try
+        {
+            var payload = CreatePayload("addConnect", "MyConnect", "namespace Example { }");
+            var method = typeof(RabbitListener).GetMethod("AddConnect", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            var task = (Task<ResultObj>)method.Invoke(listener, new object?[] { payload })!;
+            var result = await task;
+
+            Assert.False(result.Success);
+            connectProvider.Verify(p => p.AddConnect(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            connectProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            connectProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+}

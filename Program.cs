@@ -226,13 +226,23 @@ namespace NetworkMonitor.Processor
                     cycleLifecycle: cycleLifecycle
                 );
 
+                var securitySettingsStore = new ReadOnlyConfigurationSecurityStore(
+                    config,
+                    loggerFactory.CreateLogger<ReadOnlyConfigurationSecurityStore>());
+                var sensitiveOperationGate = new SensitiveOperationGate(
+                    securitySettingsStore,
+                    new NotConfiguredSenderAuthenticationVerifier(),
+                    new UnavailableApprovalPrompt(),
+                    loggerFactory.CreateLogger<SensitiveOperationGate>());
+
                 rabbitListener = new RabbitListener(
                     _monitorPingProcessor,
                     loggerFactory.CreateLogger<RabbitListener>(),
                     netConfig,
                     processorStates,
                     _cmdProcessorProvider,
-                    _connectProvider
+                    _connectProvider,
+                    sensitiveOperationGate: sensitiveOperationGate
                 );
 
                 var resultListener = await rabbitListener.Setup(shutdownCts.Token);
