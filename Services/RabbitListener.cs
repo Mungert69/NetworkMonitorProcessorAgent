@@ -398,7 +398,8 @@ namespace NetworkMonitor.Objects.Repository
                 UseDefaultEndpoint = processorScanDataObj.UseDefaultEndpoint,
                 CallingService = processorScanDataObj.CallingService,
                 AgentId = processorScanDataObj.AgentID,
-                MessageId = processorScanDataObj.MessageID
+                MessageId = processorScanDataObj.MessageID,
+                RequestSessionId = processorScanDataObj.LlmServiceObj?.RequestSessionId ?? string.Empty
             }).ConfigureAwait(false);
 
             if (decision.Allowed)

@@ -229,9 +229,24 @@ namespace NetworkMonitor.Processor
                 var securitySettingsStore = new ReadOnlyConfigurationSecurityStore(
                     config,
                     loggerFactory.CreateLogger<ReadOnlyConfigurationSecurityStore>());
+                var brokerAgentIdentity = new BrokerAgentIdentity(
+                    Path.Combine(stateDirectory, "broker-agent-key.pem"),
+                    loggerFactory.CreateLogger<BrokerAgentIdentity>());
+                var brokerAgentClient = new BrokerAgentClient(
+                    securitySettingsStore,
+                    brokerAgentIdentity,
+                    netConfig,
+                    loggerFactory.CreateLogger<BrokerAgentClient>());
+                var localChatTrust = new InMemoryLocalChatTrustService();
+                var senderAuthenticationVerifier = new HighSenderAuthenticationVerifier(
+                    localChatTrust,
+                    new BrokerSenderAuthenticationVerifier(brokerAgentClient));
+                await brokerAgentClient.RegisterIfConfiguredAsync(
+                    netConfig.LocalSystemUrl?.RabbitPassword ?? netConfig.RabbitPassword,
+                    shutdownCts.Token).ConfigureAwait(false);
                 var sensitiveOperationGate = new SensitiveOperationGate(
                     securitySettingsStore,
-                    new NotConfiguredSenderAuthenticationVerifier(),
+                    senderAuthenticationVerifier,
                     new UnavailableApprovalPrompt(),
                     loggerFactory.CreateLogger<SensitiveOperationGate>());
 
