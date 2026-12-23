@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using NetworkMonitor.Connection;
 using NetworkMonitor.Objects.Factory;
 using NetworkMonitor.Objects.Repository;
+using NetworkMonitor.Objects.Repository.Helpers;
 using NetworkMonitor.Objects.ServiceMessage;
 using NetworkMonitor.Processor.Services;
 using NetworkMonitor.Utils.Helpers;
@@ -232,18 +233,36 @@ namespace NetworkMonitor.Processor
                 var brokerAgentIdentity = new BrokerAgentIdentity(
                     Path.Combine(stateDirectory, "broker-agent-key.pem"),
                     loggerFactory.CreateLogger<BrokerAgentIdentity>());
+                var brokerLogger = loggerFactory.CreateLogger<BrokerAgentClient>();
                 var brokerAgentClient = new BrokerAgentClient(
                     securitySettingsStore,
                     brokerAgentIdentity,
                     netConfig,
-                    loggerFactory.CreateLogger<BrokerAgentClient>());
+                    brokerLogger);
+                async Task RegisterWithBrokerAfterAuthAsync()
+                {
+                    try
+                    {
+                        await brokerAgentClient.RegisterIfConfiguredAsync(null, shutdownCts.Token).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        brokerLogger.LogWarning(ex, "Broker agent registration failed after authentication; High sender auth will fail closed until registration succeeds.");
+                    }
+                }
+                netConfig.OnAuthCompleteAsync += RegisterWithBrokerAfterAuthAsync;
                 var localChatTrust = new InMemoryLocalChatTrustService();
                 var senderAuthenticationVerifier = new HighSenderAuthenticationVerifier(
                     localChatTrust,
-                    new BrokerSenderAuthenticationVerifier(brokerAgentClient));
-                await brokerAgentClient.RegisterIfConfiguredAsync(
-                    netConfig.LocalSystemUrl?.RabbitPassword ?? netConfig.RabbitPassword,
-                    shutdownCts.Token).ConfigureAwait(false);
+                    new BrokerSenderAuthenticationVerifier(brokerAgentClient),
+                    netConfig,
+                    loggerFactory.CreateLogger<HighSenderAuthenticationVerifier>());
+                if (!ProcessorBootstrap.IsBootstrap(netConfig.AppID, netConfig.AuthKey))
+                {
+                    await brokerAgentClient.RegisterIfConfiguredAsync(
+                        netConfig.LocalSystemUrl?.RabbitPassword ?? netConfig.RabbitPassword,
+                        shutdownCts.Token).ConfigureAwait(false);
+                }
                 var sensitiveOperationGate = new SensitiveOperationGate(
                     securitySettingsStore,
                     senderAuthenticationVerifier,

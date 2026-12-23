@@ -187,4 +187,107 @@ public class RabbitListenerSecurityGateTests
             listener.Dispose();
         }
     }
+
+    [Fact]
+    public async Task DeleteCmdProcessor_DeniedByGate_DoesNotDelete()
+    {
+        var (listener, cmdProvider, _, gate) = CreateListener(gateAllowed: false);
+        try
+        {
+            var payload = CreatePayload("deleteCmdProcessor", "MyProcessor", "");
+
+            var result = await listener.DeleteCmdProcessor(payload);
+
+            Assert.False(result.Success);
+            Assert.Contains("Denied by test gate", result.Message);
+            gate.Verify(g => g.AuthorizeAsync(
+                It.Is<SensitiveOperationRequest>(r => r.Operation == "deleteCmdProcessor" && r.Type == "MyProcessor"),
+                It.IsAny<CancellationToken>()), Times.Once);
+            cmdProvider.Verify(p => p.DeleteCmdProcessor(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task GetCmdProcessorSource_DeniedByGate_DoesNotPublishSource()
+    {
+        var (listener, cmdProvider, _, gate) = CreateListener(gateAllowed: false);
+        try
+        {
+            var payload = CreatePayload("getCmdProcessorSource", "MyProcessor", "");
+
+            var result = await listener.GetCommandSource(payload);
+
+            Assert.False(result.Success);
+            Assert.Contains("Denied by test gate", result.Message);
+            gate.Verify(g => g.AuthorizeAsync(
+                It.Is<SensitiveOperationRequest>(r => r.Operation == "getCmdProcessorSource" && r.Type == "MyProcessor"),
+                It.IsAny<CancellationToken>()), Times.Once);
+            cmdProvider.Verify(p => p.PublishSourceCode(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.GetProcessor(It.IsAny<string>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task DeleteConnect_DeniedByGate_DoesNotDelete()
+    {
+        var (listener, _, connectProvider, gate) = CreateListener(gateAllowed: false);
+        try
+        {
+            var payload = CreatePayload("deleteConnect", "MyConnect", "");
+            var method = typeof(RabbitListener).GetMethod("DeleteConnect", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            var task = (Task<ResultObj>)method.Invoke(listener, new object?[] { payload })!;
+            var result = await task;
+
+            Assert.False(result.Success);
+            Assert.Contains("Denied by test gate", result.Message);
+            gate.Verify(g => g.AuthorizeAsync(
+                It.Is<SensitiveOperationRequest>(r => r.Operation == "deleteConnect" && r.Type == "MyConnect"),
+                It.IsAny<CancellationToken>()), Times.Once);
+            connectProvider.Verify(p => p.DeleteConnect(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            connectProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            connectProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task GetConnectSource_DeniedByGate_DoesNotPublishSource()
+    {
+        var (listener, _, connectProvider, gate) = CreateListener(gateAllowed: false);
+        try
+        {
+            var payload = CreatePayload("getConnectSource", "MyConnect", "");
+
+            var result = await listener.GetConnectSource(payload);
+
+            Assert.False(result.Success);
+            Assert.Contains("Denied by test gate", result.Message);
+            gate.Verify(g => g.AuthorizeAsync(
+                It.Is<SensitiveOperationRequest>(r => r.Operation == "getConnectSource" && r.Type == "MyConnect"),
+                It.IsAny<CancellationToken>()), Times.Once);
+            connectProvider.Verify(p => p.PublishSourceCode(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            connectProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            connectProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
 }

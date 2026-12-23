@@ -399,7 +399,8 @@ namespace NetworkMonitor.Objects.Repository
                 CallingService = processorScanDataObj.CallingService,
                 AgentId = processorScanDataObj.AgentID,
                 MessageId = processorScanDataObj.MessageID,
-                RequestSessionId = processorScanDataObj.LlmServiceObj?.RequestSessionId ?? string.Empty
+                RequestSessionId = processorScanDataObj.LlmServiceObj?.RequestSessionId ?? string.Empty,
+                RequestingUserId = processorScanDataObj.LlmServiceObj?.UserInfo?.UserID ?? string.Empty
             }).ConfigureAwait(false);
 
             if (decision.Allowed)
@@ -695,6 +696,13 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
             }
 
+            var deniedResult = await AuthorizeSensitiveOperationAsync("deleteCmdProcessor", processorScanDataObj, result);
+            if (deniedResult != null)
+            {
+                await _cmdProcessorProvider.PublishScanProcessorDataObj(processorScanDataObj);
+                return deniedResult;
+            }
+
             try
             {
                 await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
@@ -808,6 +816,14 @@ namespace NetworkMonitor.Objects.Repository
                 await _cmdProcessorProvider.PublishScanProcessorDataObj(processorScanDataObj);
                 return result;
             }
+
+            var deniedResult = await AuthorizeSensitiveOperationAsync("getCmdProcessorSource", processorScanDataObj, result);
+            if (deniedResult != null)
+            {
+                await _cmdProcessorProvider.PublishScanProcessorDataObj(processorScanDataObj);
+                return deniedResult;
+            }
+
             var processor = _cmdProcessorProvider.GetProcessor(processorType);
             if (processor == null)
             {
@@ -946,6 +962,13 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
             }
 
+            var deniedResult = await AuthorizeSensitiveOperationAsync("getConnectSource", processorScanDataObj, result);
+            if (deniedResult != null)
+            {
+                await _connectProvider.PublishScanProcessorDataObj(processorScanDataObj);
+                return deniedResult;
+            }
+
             try
             {
                 await _connectProvider.PublishAckMessage(processorScanDataObj);
@@ -1025,6 +1048,13 @@ namespace NetworkMonitor.Objects.Repository
                     result.Message += "Error : AuthKey not valid.";
                     _logger.LogError(result.Message);
                     return result;
+                }
+
+                var deniedResult = await AuthorizeSensitiveOperationAsync("deleteConnect", processorScanDataObj, result);
+                if (deniedResult != null)
+                {
+                    await _connectProvider.PublishScanProcessorDataObj(processorScanDataObj);
+                    return deniedResult;
                 }
 
                 await _connectProvider.PublishAckMessage(processorScanDataObj);
