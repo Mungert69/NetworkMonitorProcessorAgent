@@ -559,6 +559,7 @@ namespace NetworkMonitor.Objects.Repository
                 _logger.LogError(result.Message);
                 return result;
             }
+            await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
             var deniedResult = await AuthorizeSensitiveOperationAsync("processorCommand", processorScanDataObj, result);
             if (deniedResult != null)
             {
@@ -581,8 +582,6 @@ namespace NetworkMonitor.Objects.Repository
 
             try
             {
-                await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
-
                 TimeSpan timeout = TimeSpan.FromSeconds(processorScanDataObj.TimeoutSeconds);
                 var cts = new CancellationTokenSource(timeout);
                 _logger.LogInformation($"{result.Message} Queued {processorType} Command  message_id {processorScanDataObj.MessageID} with arguments {processorScanDataObj.Arguments}");
@@ -696,6 +695,7 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
             }
 
+            await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
             var deniedResult = await AuthorizeSensitiveOperationAsync("deleteCmdProcessor", processorScanDataObj, result);
             if (deniedResult != null)
             {
@@ -705,7 +705,6 @@ namespace NetworkMonitor.Objects.Repository
 
             try
             {
-                await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
                 result = await _cmdProcessorProvider.DeleteCmdProcessor(processorScanDataObj);
 
                 _logger.LogInformation(result.Message);
@@ -817,6 +816,7 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
             }
 
+            await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
             var deniedResult = await AuthorizeSensitiveOperationAsync("getCmdProcessorSource", processorScanDataObj, result);
             if (deniedResult != null)
             {
@@ -840,7 +840,6 @@ namespace NetworkMonitor.Objects.Repository
 
             try
             {
-                await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
                 var resultPublish = await _cmdProcessorProvider.PublishSourceCode(processorScanDataObj);
                 result.Success = resultPublish.Success;
                 result.Message += resultPublish.Message;
@@ -962,6 +961,7 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
             }
 
+            await _connectProvider.PublishAckMessage(processorScanDataObj);
             var deniedResult = await AuthorizeSensitiveOperationAsync("getConnectSource", processorScanDataObj, result);
             if (deniedResult != null)
             {
@@ -971,7 +971,6 @@ namespace NetworkMonitor.Objects.Repository
 
             try
             {
-                await _connectProvider.PublishAckMessage(processorScanDataObj);
                 result = await _connectProvider.PublishSourceCode(processorScanDataObj);
                 _logger.LogInformation(result.Message);
             }
@@ -1007,6 +1006,7 @@ namespace NetworkMonitor.Objects.Repository
                     return result;
                 }
 
+                await _connectProvider.PublishAckMessage(processorScanDataObj);
                 var deniedResult = await AuthorizeSensitiveOperationAsync("addConnect", processorScanDataObj, result);
                 if (deniedResult != null)
                 {
@@ -1014,7 +1014,6 @@ namespace NetworkMonitor.Objects.Repository
                     return deniedResult;
                 }
 
-                await _connectProvider.PublishAckMessage(processorScanDataObj);
                 result = await _connectProvider.AddConnect(processorScanDataObj);
                 _logger.LogInformation(result.Message);
             }
@@ -1050,6 +1049,7 @@ namespace NetworkMonitor.Objects.Repository
                     return result;
                 }
 
+                await _connectProvider.PublishAckMessage(processorScanDataObj);
                 var deniedResult = await AuthorizeSensitiveOperationAsync("deleteConnect", processorScanDataObj, result);
                 if (deniedResult != null)
                 {
@@ -1057,7 +1057,6 @@ namespace NetworkMonitor.Objects.Repository
                     return deniedResult;
                 }
 
-                await _connectProvider.PublishAckMessage(processorScanDataObj);
                 result = await _connectProvider.DeleteConnect(processorScanDataObj);
                 _logger.LogInformation(result.Message);
             }
@@ -1094,6 +1093,7 @@ namespace NetworkMonitor.Objects.Repository
 
                 }
 
+                await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
                 var deniedResult = await AuthorizeSensitiveOperationAsync("addCmdProcessor", processorScanDataObj, result);
                 if (deniedResult != null)
                 {
@@ -1101,7 +1101,6 @@ namespace NetworkMonitor.Objects.Repository
                     return deniedResult;
                 }
 
-                await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
                 result = await _cmdProcessorProvider.AddCmdProcessor(processorScanDataObj);
                 _logger.LogInformation(result.Message);
             }
@@ -1137,6 +1136,7 @@ namespace NetworkMonitor.Objects.Repository
                 return result;
 
             }
+            await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
             var deniedResult = await AuthorizeSensitiveOperationAsync("processorScan", processorScanDataObj, result);
             if (deniedResult != null)
             {
@@ -1145,7 +1145,6 @@ namespace NetworkMonitor.Objects.Repository
             }
             try
             {
-                await _cmdProcessorProvider.PublishAckMessage(processorScanDataObj);
                 var cmdProcessor = _cmdProcessorProvider.GetProcessor("nmap");
                 if (cmdProcessor != null)
                 {

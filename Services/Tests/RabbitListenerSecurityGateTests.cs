@@ -18,7 +18,7 @@ namespace NetworkMonitorProcessor.Services.Tests;
 public class RabbitListenerSecurityGateTests
 {
     private static (RabbitListener listener, Mock<ICmdProcessorProvider> cmdProvider, Mock<IConnectProvider> connectProvider, Mock<ISensitiveOperationGate> gate)
-        CreateListener(bool gateAllowed)
+        CreateListener(bool gateAllowed, Action<Mock<ISensitiveOperationGate>>? configureGate = null)
     {
         var logger = Mock.Of<ILogger>();
         var monitor = new Mock<IMonitorPingProcessor>().Object;
@@ -29,15 +29,20 @@ public class RabbitListenerSecurityGateTests
         var cmdProvider = new Mock<ICmdProcessorProvider>();
         cmdProvider.Setup(p => p.PublishScanProcessorDataObj(It.IsAny<ProcessorScanDataObj>()))
             .ReturnsAsync(new ResultObj { Success = true });
+        cmdProvider.Setup(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()))
+            .Returns(Task.CompletedTask);
         var connectProvider = new Mock<IConnectProvider>();
         connectProvider.Setup(p => p.PublishScanProcessorDataObj(It.IsAny<ProcessorScanDataObj>()))
             .ReturnsAsync(new ResultObj { Success = true });
+        connectProvider.Setup(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()))
+            .Returns(Task.CompletedTask);
 
         var gate = new Mock<ISensitiveOperationGate>();
         gate.Setup(g => g.AuthorizeAsync(It.IsAny<SensitiveOperationRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(gateAllowed
                 ? ApprovalDecision.Allow("allowed by test")
                 : ApprovalDecision.Deny("Denied by test gate"));
+        configureGate?.Invoke(gate);
 
         var signatureVerifier = new Mock<IAuthKeySignatureVerifier>();
         signatureVerifier.Setup(v => v.VerifyBackendMessageAsync(
@@ -68,7 +73,7 @@ public class RabbitListenerSecurityGateTests
     };
 
     [Fact]
-    public async Task ProcessorCommand_DeniedByGate_DoesNotExecuteOrAck()
+    public async Task ProcessorCommand_DeniedByGate_DoesNotExecuteButAcks()
     {
         var (listener, cmdProvider, _, gate) = CreateListener(gateAllowed: false);
         try
@@ -83,7 +88,7 @@ public class RabbitListenerSecurityGateTests
                 It.Is<SensitiveOperationRequest>(r => r.Operation == "processorCommand" && r.Type == "Nmap"),
                 It.IsAny<CancellationToken>()), Times.Once);
             cmdProvider.Verify(p => p.GetProcessor(It.IsAny<string>()), Times.Never);
-            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Once);
             cmdProvider.Verify(p => p.PublishScanProcessorDataObj(It.IsAny<ProcessorScanDataObj>()), Times.Once);
             Assert.False(payload.ScanCommandSuccess);
         }
@@ -120,6 +125,44 @@ public class RabbitListenerSecurityGateTests
     }
 
     [Fact]
+    public async Task ProcessorCommand_AcksBeforeWaitingForApprovalDecision()
+    {
+        var gateEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (listener, cmdProvider, _, _) = CreateListener(gateAllowed: false, configureGate: gate =>
+        {
+            gate.Setup(g => g.AuthorizeAsync(It.IsAny<SensitiveOperationRequest>(), It.IsAny<CancellationToken>()))
+                .Returns(async (SensitiveOperationRequest request, CancellationToken cancellationToken) =>
+                {
+                    gateEntered.TrySetResult(true);
+                    await gateRelease.Task;
+                    return ApprovalDecision.Deny("Denied after wait");
+                });
+        });
+        try
+        {
+            var payload = CreatePayload("processorCommand", "Nmap");
+
+            var commandTask = listener.ProcessorCommand(payload);
+            await gateEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            cmdProvider.Verify(p => p.PublishAckMessage(payload), Times.Once);
+            Assert.False(commandTask.IsCompleted);
+
+            gateRelease.TrySetResult(true);
+            var result = await commandTask;
+
+            Assert.False(result.Success);
+            Assert.Contains("Denied after wait", result.Message);
+            cmdProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task ProcessorScan_DeniedByGate_DoesNotStartScan()
     {
         var (listener, cmdProvider, _, _) = CreateListener(gateAllowed: false);
@@ -133,7 +176,7 @@ public class RabbitListenerSecurityGateTests
             Assert.False(result.Success);
             Assert.Contains("Denied by test gate", result.Message);
             cmdProvider.Verify(p => p.GetProcessor(It.IsAny<string>()), Times.Never);
-            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Once);
             cmdProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
         }
         finally
@@ -156,7 +199,7 @@ public class RabbitListenerSecurityGateTests
 
             Assert.False(result.Success);
             cmdProvider.Verify(p => p.AddCmdProcessor(It.IsAny<ProcessorScanDataObj>()), Times.Never);
-            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Once);
             cmdProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
         }
         finally
@@ -179,7 +222,7 @@ public class RabbitListenerSecurityGateTests
 
             Assert.False(result.Success);
             connectProvider.Verify(p => p.AddConnect(It.IsAny<ProcessorScanDataObj>()), Times.Never);
-            connectProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            connectProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Once);
             connectProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
         }
         finally
@@ -204,7 +247,7 @@ public class RabbitListenerSecurityGateTests
                 It.Is<SensitiveOperationRequest>(r => r.Operation == "deleteCmdProcessor" && r.Type == "MyProcessor"),
                 It.IsAny<CancellationToken>()), Times.Once);
             cmdProvider.Verify(p => p.DeleteCmdProcessor(It.IsAny<ProcessorScanDataObj>()), Times.Never);
-            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Once);
             cmdProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
         }
         finally
@@ -230,7 +273,7 @@ public class RabbitListenerSecurityGateTests
                 It.IsAny<CancellationToken>()), Times.Once);
             cmdProvider.Verify(p => p.PublishSourceCode(It.IsAny<ProcessorScanDataObj>()), Times.Never);
             cmdProvider.Verify(p => p.GetProcessor(It.IsAny<string>()), Times.Never);
-            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            cmdProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Once);
             cmdProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
         }
         finally
@@ -257,7 +300,7 @@ public class RabbitListenerSecurityGateTests
                 It.Is<SensitiveOperationRequest>(r => r.Operation == "deleteConnect" && r.Type == "MyConnect"),
                 It.IsAny<CancellationToken>()), Times.Once);
             connectProvider.Verify(p => p.DeleteConnect(It.IsAny<ProcessorScanDataObj>()), Times.Never);
-            connectProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            connectProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Once);
             connectProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
         }
         finally
@@ -282,7 +325,7 @@ public class RabbitListenerSecurityGateTests
                 It.Is<SensitiveOperationRequest>(r => r.Operation == "getConnectSource" && r.Type == "MyConnect"),
                 It.IsAny<CancellationToken>()), Times.Once);
             connectProvider.Verify(p => p.PublishSourceCode(It.IsAny<ProcessorScanDataObj>()), Times.Never);
-            connectProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Never);
+            connectProvider.Verify(p => p.PublishAckMessage(It.IsAny<ProcessorScanDataObj>()), Times.Once);
             connectProvider.Verify(p => p.PublishScanProcessorDataObj(payload), Times.Once);
         }
         finally
