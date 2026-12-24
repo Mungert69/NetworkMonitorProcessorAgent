@@ -26,6 +26,24 @@ shared HMAC key would allow an agent to forge backend messages. See the shared
 [RabbitMQ security policy](../NetworkMonitorLib/Objects/Repository/README.md) before
 adding or changing an operation.
 
+## Sensitive operation approvals and High sender authentication
+
+On top of message signatures and AuthKey checks, the standalone processor reads the
+`Security` section from its read-only startup configuration (`state/appsettings.json` when
+present, otherwise `appsettings.json`, plus environment variables). The gate covers:
+`processorCommand`, `processorScan`, `addCmdProcessor`, `addConnect`, `deleteCmdProcessor`,
+`deleteConnect`, `getCmdProcessorSource` and `getConnectSource`.
+
+- Levels are `None`, `Medium`, `High` and `Extreme`; see `docs/security.md` in
+  `NetworkMonitorContent` for the full schema and examples.
+- This headless process has no interactive approval prompt. Under `Medium` or above, a
+  sensitive operation without a matching unexpired `Security:Approvals` rule is denied.
+- `High`/`Extreme` also require sender authentication. The processor registers its ECDSA
+  P-256 broker key (`state/broker-agent-key.pem`) with `Security:HighAuth:BrokerUrl` after
+  authentication and verifies broker assertions against `BrokerPublicKeyPem` or the JWKS URL.
+- Configuration is loaded at startup; restart the container/process after changing it.
+- See also `NetworkMonitorTrustBroker/README.md` for the broker endpoints and key flow.
+
 ## Dynamic connect management
 The agent exposes connect management exchanges:
 - `addConnect`, `deleteConnect`
